@@ -1,6 +1,7 @@
 let activeEventSource = null;
 let ghSelectedRunId = null;
 let ghTimer = null;
+let cachedRuns = [];
 
 function $(id) { return document.getElementById(id); }
 
@@ -10,28 +11,281 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
-// --- Tabs ---
-document.querySelectorAll(".tab").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
-    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-    btn.classList.add("active");
-    $(`tab-${btn.dataset.tab}`).classList.add("active");
-    if (btn.dataset.tab === "history") loadHistory();
-    if (btn.dataset.tab === "github") loadGitHubRuns();
+// --- Unified Navigation (Topbar + Sidebar + Inline Links) ---
+function switchView(target) {
+  if (!target || !$(`tab-${target}`)) return;
+  document.querySelectorAll("[data-nav]").forEach((el) => {
+    if (el.classList.contains("topnav-link") || el.classList.contains("sidenav-item")) {
+      el.classList.toggle("active", el.dataset.nav === target);
+    }
   });
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+  $(`tab-${target}`).classList.add("active");
+
+  if (target === "dashboard") loadMetrics();
+  if (target === "history") loadHistory();
+  if (target === "github") loadGitHubRuns();
+}
+
+document.querySelectorAll("[data-nav]").forEach((el) => {
+  el.addEventListener("click", () => switchView(el.dataset.nav));
 });
 
-// --- Initial Status ---
+// --- Dashboard Switches Sync ---
+function bindControlSwitches() {
+  const swDry = $("sw-dryrun");
+  const liveDry = $("live-dry-run");
+  const swPoll = $("sw-gh-poll");
+  const ghPoll = $("gh-autorefresh");
+
+  if (swDry && liveDry) {
+    swDry.checked = liveDry.checked;
+    swDry.addEventListener("change", () => { liveDry.checked = swDry.checked; });
+    liveDry.addEventListener("change", () => { swDry.checked = liveDry.checked; });
+  }
+  if (swPoll && ghPoll) {
+    swPoll.checked = ghPoll.checked;
+    swPoll.addEventListener("change", () => { ghPoll.checked = swPoll.checked; });
+    ghPoll.addEventListener("change", () => { swPoll.checked = ghPoll.checked; });
+  }
+}
+
+// --- SVG Chart Renderers ---
+function setSemiGauge(arcId, pct) {
+  const el = $(arcId);
+  if (!el) return;
+  const clamped = Math.max(0, Math.min(100, pct));
+  const len = 164;
+  el.style.strokeDashoffset = String(len - (len * clamped) / 100);
+}
+
+function renderAreaSparkline(svgId, values, strokeColor, fillTop, fillBottom) {
+  const svg = $(svgId);
+  if (!svg) return;
+  const w = 300;
+  const h = 78;
+  const padY = 10;
+  const ptsData = values.length >= 2 ? values : [values[0] || 0.2, (values[0] || 0.2) * 1.1, values[0] || 0.2];
+  const maxV = Math.max(...ptsData, 0.5);
+  const stepX = w / (ptsData.length - 1);
+
+  const coords = ptsData.map((v, i) => {
+    const x = Math.round(i * stepX * 10) / 10;
+    const y = Math.round((h - padY - ((v / maxV) * (h - padY * 2))) * 10) / 10;
+    return [x, y];
+  });
+
+  const linePath = coords.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(" ");
+  const areaPath = `${linePath} L${w},${h} L0,${h} Z`;
+  const gradId = `grad-${svgId}`;
+
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${fillTop}" stop-opacity="0.55" />
+        <stop offset="100%" stop-color="${fillBottom}" stop-opacity="0.03" />
+      </linearGradient>
+    </defs>
+    <path d="${areaPath}" fill="url(#${gradId})" />
+    <path d="${linePath}" fill="none" stroke="${strokeColor}" stroke-width="2.4" stroke-linejoin="round" />
+  `;
+}
+
+function renderTrendArea(svgId, series) {
+  const svg = $(svgId);
+  if (!svg) return;
+  const w = 320;
+  const h = 170;
+  const padL = 32;
+  const padR = 14;
+  const padT = 16;
+  const padB = 22;
+  const innerW = w - padL - padR;
+  const innerH = h - padT - padB;
+
+  const vals = series.length >= 2
+    ? series.map((s) => s.total_seconds)
+    : [0.3, 0.55, 0.72, series[0]?.total_seconds || 0.85];
+  const maxV = Math.max(...vals, 1.0);
+
+  const gridLines = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+    const y = padT + innerH * (1 - t);
+    const label = (maxV * t).toFixed(1);
+    return `
+      <line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
+      <text x="${padL - 6}" y="${y + 3}" text-anchor="end" fill="#6b749f" font-size="9">${label}s</text>
+    `;
+  }).join("");
+
+  const pts = vals.map((v, i) => {
+    const x = padL + (i / (vals.length - 1)) * innerW;
+    const y = padT + innerH - (v / maxV) * innerH;
+    return [x, y];
+  });
+
+  // Smooth curve
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 1; i < pts.length; i++) {
+    const cx = (pts[i - 1][0] + pts[i][0]) / 2;
+    d += ` C${cx},${pts[i - 1][1]} ${cx},${pts[i][1]} ${pts[i][0]},${pts[i][1]}`;
+  }
+  const area = `${d} L${pts[pts.length - 1][0]},${padT + innerH} L${pts[0][0]},${padT + innerH} Z`;
+  const midIdx = Math.floor(pts.length / 2);
+  const [hx, hy] = pts[midIdx];
+
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="trendGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#f72564" stop-opacity="0.75" />
+        <stop offset="100%" stop-color="#00d2ff" stop-opacity="0.25" />
+      </linearGradient>
+    </defs>
+    ${gridLines}
+    <path d="${area}" fill="url(#trendGrad)" />
+    <path d="${d}" fill="none" stroke="#f72564" stroke-width="2.5" />
+    <line x1="${hx}" y1="${padT}" x2="${hx}" y2="${padT + innerH}" stroke="rgba(255,255,255,0.22)" stroke-dasharray="3 3" />
+    <circle cx="${hx}" cy="${hy}" r="6" fill="#f72564" stroke="#fff" stroke-width="2" />
+  `;
+}
+
+function renderGroupedBars(svgId, prd, uat, total) {
+  const svg = $(svgId);
+  if (!svg) return;
+  const maxV = Math.max(prd, uat, total, 4);
+  const groups = [
+    { x: 16, vals: [0.55, 0.85, 0.65, 0.45], color: "#f72564", ratio: prd / maxV },
+    { x: 122, vals: [0.45, 0.72, 0.9, 0.58], color: "#00d2ff", ratio: uat / maxV },
+    { x: 228, vals: [0.6, 0.95, 0.75, 0.52], color: "#ff9f43", ratio: total / maxV },
+  ];
+
+  let bars = "";
+  for (const g of groups) {
+    g.vals.forEach((v, idx) => {
+      const bx = g.x + idx * 18;
+      const bh = Math.max(12, Math.round(v * (0.4 + 0.6 * g.ratio) * 76));
+      const by = 86 - bh;
+      bars += `
+        <rect x="${bx}" y="10" width="11" height="76" rx="3" fill="rgba(255,255,255,0.04)" />
+        <rect x="${bx}" y="${by}" width="11" height="${bh}" rx="3" fill="${g.color}" opacity="${idx % 2 === 0 ? 0.95 : 0.65}" />
+      `;
+    });
+  }
+  svg.innerHTML = bars;
+}
+
+function renderWaveChart(svgId, series) {
+  const svg = $(svgId);
+  if (!svg) return;
+  const w = 320;
+  const h = 148;
+  const padL = 28;
+  const padR = 14;
+  const padT = 22;
+  const padB = 18;
+  const innerW = w - padL - padR;
+  const innerH = h - padT - padB;
+
+  const bkp = series.length >= 2 ? series.map((s) => s.backup_seconds) : [0.35, 0.42, 0.37, 0.46];
+  const scr = series.length >= 2 ? series.map((s) => s.script_seconds) : [0.28, 0.34, 0.29, 0.34];
+  const maxV = Math.max(...bkp, ...scr, 0.6);
+
+  const toPoints = (arr) => arr.map((v, i) => [
+    padL + (i / (arr.length - 1)) * innerW,
+    padT + innerH - (v / maxV) * innerH,
+  ]);
+  const smooth = (pts) => {
+    let d = `M${pts[0][0]},${pts[0][1]}`;
+    for (let i = 1; i < pts.length; i++) {
+      const cx = (pts[i - 1][0] + pts[i][0]) / 2;
+      d += ` C${cx},${pts[i - 1][1]} ${cx},${pts[i][1]} ${pts[i][0]},${pts[i][1]}`;
+    }
+    return d;
+  };
+
+  const p1 = toPoints(bkp);
+  const p2 = toPoints(scr);
+  const peakIdx = bkp.indexOf(Math.max(...bkp));
+  const [px, py] = p1[peakIdx];
+
+  const grid = [0.25, 0.5, 0.75, 1].map((t) => {
+    const y = padT + innerH * (1 - t);
+    return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="rgba(255,255,255,0.06)" />`;
+  }).join("");
+
+  const dots = p1.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.5" fill="#f72564" />`).join("");
+
+  svg.innerHTML = `
+    ${grid}
+    <path d="${smooth(p2)}" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.6" stroke-dasharray="4 4" />
+    <path d="${smooth(p1)}" fill="none" stroke="#f72564" stroke-width="2.4" />
+    ${dots}
+    <circle cx="${px}" cy="${py}" r="5.5" fill="#fff" stroke="#f72564" stroke-width="2.5" />
+    <text x="${px}" y="${Math.max(12, py - 10)}" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">${bkp[peakIdx]}s</text>
+  `;
+}
+
+// --- Load Real Metrics ---
+async function loadMetrics() {
+  try {
+    const m = await (await fetch("/api/metrics")).json();
+    $("kpi-requests").textContent = String(m.total_requests ?? 0);
+    $("kpi-runs-ok").textContent = String(m.successful_runs ?? 0);
+    $("kpi-backups").textContent = String(m.successful_backups ?? 0);
+    $("notif-count").textContent = String(m.total_runs ?? 0);
+
+    // Sidebar Dial
+    const tasks = m.total_tasks_executed ?? 0;
+    $("dial-value").textContent = String(tasks);
+    const dialPct = tasks > 0 ? Math.min(100, Math.max(20, (m.backup_success_pct || 75))) : 15;
+    const dialArc = $("sidebar-dial-arc");
+    if (dialArc) dialArc.style.strokeDashoffset = String(289 - (289 * dialPct) / 100);
+
+    // Semi-circular gauges
+    $("gauge-success-val").textContent = `${m.success_rate_pct ?? 0}%`;
+    $("gauge-success-sub").textContent = `${m.successful_runs ?? 0} de ${m.total_runs ?? 0} corridas`;
+    setSemiGauge("gauge-success-arc", m.success_rate_pct ?? 0);
+
+    $("gauge-clean-val").textContent = `${m.clean_sql_pct ?? 100}%`;
+    $("gauge-clean-sub").textContent = `${m.valid_requests ?? 0} de ${m.total_requests ?? 0} scripts OK`;
+    setSemiGauge("gauge-clean-arc", m.clean_sql_pct ?? 100);
+
+    // Sparklines
+    $("spark-bkp-val").textContent = `${m.avg_backup_seconds ?? 0} s`;
+    $("spark-sql-val").textContent = `${m.avg_script_seconds ?? 0} s`;
+    const series = m.recent_series || [];
+    renderAreaSparkline("spark-bkp-svg", series.map((s) => s.backup_seconds), "#00d2ff", "#00d2ff", "#131735");
+    renderAreaSparkline("spark-sql-svg", series.map((s) => s.script_seconds), "#f72564", "#f72564", "#131735");
+
+    // Center trend
+    renderTrendArea("trend-area-svg", series);
+
+    // Right column bars & progress
+    $("stat-prd").textContent = String(m.prd_tasks ?? 0);
+    $("stat-uat").textContent = String(m.uat_tasks ?? 0);
+    $("stat-total").textContent = String(m.total_tasks_executed ?? 0);
+    renderGroupedBars("grouped-bars-svg", m.prd_tasks || 0, m.uat_tasks || 0, m.total_tasks_executed || 0);
+
+    $("prog-bkp-pct").textContent = `${m.backup_success_pct ?? 0}%`;
+    $("prog-bkp-fill").style.width = `${m.backup_success_pct ?? 0}%`;
+    $("prog-eml-pct").textContent = `${m.eml_coverage_pct ?? 0}%`;
+    $("prog-eml-fill").style.width = `${m.eml_coverage_pct ?? 0}%`;
+
+    $("wave-peak-badge").textContent = `${m.total_runs ?? 0} runs`;
+    renderWaveChart("wave-chart-svg", series);
+  } catch (err) {
+    console.error("Error cargando métricas:", err);
+  }
+}
+
+// --- Health & GitHub Status ---
 async function loadHealthAndMeta() {
   try {
-    const res = await fetch("/api/health");
-    const data = await res.json();
-    $("badge-sql").textContent = `SQL: ${data.sql_server || "local"}`;
-    $("badge-sql").className = "pill pill-ok";
+    const data = await (await fetch("/api/health")).json();
+    const srv = data.sql_server || "local";
+    $("badge-sql").innerHTML = `<span class="dot dot-cyan"></span><span class="chip-text">${escapeHtml(srv)}</span>`;
+    $("sidebar-root-hint").textContent = srv;
   } catch {
-    $("badge-sql").textContent = "SQL: error";
-    $("badge-sql").className = "pill pill-err";
+    $("badge-sql").innerHTML = `<span class="dot dot-err"></span><span class="chip-text">SQL error</span>`;
   }
 
   try {
@@ -39,20 +293,17 @@ async function loadHealthAndMeta() {
     $("gh-actions-link").href = gh.actions_url;
     $("gh-repo-info").textContent = `${gh.owner}/${gh.repo}`;
     if (gh.configured) {
-      $("badge-gh").textContent = `GitHub: ${gh.owner}/${gh.repo}`;
-      $("badge-gh").className = "pill pill-ok";
+      $("badge-gh").innerHTML = `<span class="dot dot-ok"></span><span class="chip-text">${escapeHtml(gh.repo)}</span>`;
       $("gh-setup-banner").classList.add("hidden");
     } else {
-      $("badge-gh").textContent = "GitHub: sin token";
-      $("badge-gh").className = "pill pill-warn";
+      $("badge-gh").innerHTML = `<span class="dot dot-warn"></span><span class="chip-text">Sin token</span>`;
       $("gh-setup-banner").classList.remove("hidden");
     }
   } catch {}
 }
 
 async function loadRequests() {
-  const res = await fetch("/api/requests");
-  const data = await res.json();
+  const data = await (await fetch("/api/requests")).json();
   const selects = [$("live-request"), $("gh-request")];
   for (const sel of selects) {
     const prev = sel.value;
@@ -76,11 +327,11 @@ $("btn-init-lab").addEventListener("click", async () => {
   try {
     const res = await fetch("/api/lab/init", { method: "POST" });
     if (!res.ok) throw new Error((await res.json()).detail);
-    btn.textContent = "Lab Reiniciado OK";
-    setTimeout(() => { btn.textContent = "Reiniciar Lab Local"; }, 2500);
+    btn.textContent = "Lab Listo ✓";
+    setTimeout(() => { btn.textContent = "Reiniciar Lab"; }, 2500);
   } catch (err) {
     alert("Error reiniciando lab: " + err.message);
-    btn.textContent = "Reiniciar Lab Local";
+    btn.textContent = "Reiniciar Lab";
   } finally {
     btn.disabled = false;
   }
@@ -109,7 +360,7 @@ $("btn-parse-email").addEventListener("click", async () => {
   if (d.script_name) $("f-script-name").value = d.script_name;
   $("env-prd").checked = (d.environments || []).includes("prd");
   $("env-uat").checked = (d.environments || []).includes("uat");
-  $("parse-status").textContent = "Campos extraídos del correo ✓";
+  $("parse-status").textContent = "Campos extraídos ✓";
 });
 
 // --- Drag & Drop SQL ---
@@ -195,18 +446,20 @@ async function saveRequestAndMaybeRun(mode) {
   const res = await fetch("/api/requests/upload", { method: "POST", body: fd });
   const data = await res.json();
   if (!res.ok) {
-    $("upload-feedback").innerHTML = `<span style="color:#f87171;">Error: ${escapeHtml(data.detail)}</span>`;
+    $("upload-feedback").innerHTML = `<span style="color:#ff6b98;">Error: ${escapeHtml(data.detail)}</span>`;
     return;
   }
   renderValidationBox(data);
   await loadRequests();
+  await loadMetrics();
   $("live-request").value = data.request_path;
   $("gh-request").value = data.request_path;
   $("upload-feedback").innerHTML = `<span style="color:#4ade80;">Solicitud guardada en <code>${escapeHtml(data.request_path)}</code></span>`;
 
   if (mode === "dryrun" || mode === "run") {
-    document.querySelector('[data-tab="live"]').click();
+    switchView("live");
     $("live-dry-run").checked = (mode === "dryrun");
+    if ($("sw-dryrun")) $("sw-dryrun").checked = $("live-dry-run").checked;
     $("live-run-at").value = "";
     await startLiveExecution();
   }
@@ -314,6 +567,7 @@ async function startLiveExecution() {
     es.close();
     activeEventSource = null;
     loadHistory();
+    loadMetrics();
   });
 }
 
@@ -330,15 +584,14 @@ function ghBadge(status, conclusion) {
 
 async function loadGitHubRuns() {
   const listEl = $("gh-runs-list");
-  const res = await fetch("/api/github/runs");
-  const data = await res.json();
+  const data = await (await fetch("/api/github/runs")).json();
   if (!data.ok) {
     listEl.innerHTML = `<p class="muted">${escapeHtml(data.error || "Sin conexión a GitHub.")}</p>`;
     return;
   }
   const runs = data.runs || [];
   if (!runs.length) {
-    listEl.innerHTML = `<p class="muted">No hay ejecuciones de workflows todavía.</p>`;
+    listEl.innerHTML = `<p class="muted">No hay ejecuciones de workflows todavía. Haz <code>git push -u origin main</code> para activar Actions.</p>`;
     return;
   }
   listEl.innerHTML = runs.map((r) => `
@@ -348,7 +601,7 @@ async function loadGitHubRuns() {
         ${ghBadge(r.status, r.conclusion)}
       </div>
       <div class="hint" style="margin-top:4px;">${escapeHtml(r.display_title)} · ${escapeHtml(r.event)} · ${escapeHtml(r.actor)}</div>
-      <div class="actions-row" style="margin-top:6px;">
+      <div class="actions-row" style="margin-top:8px;">
         <a href="${escapeHtml(r.html_url)}" target="_blank" class="btn btn-secondary btn-sm" onclick="event.stopPropagation()">Abrir / Aprobar en GitHub</a>
       </div>
     </div>
@@ -367,8 +620,7 @@ async function loadGitHubRuns() {
 
 async function loadGitHubRunJobs(runId) {
   $("gh-selected-run").textContent = `Run #${runId}`;
-  const res = await fetch(`/api/github/runs/${runId}/jobs`);
-  const data = await res.json();
+  const data = await (await fetch(`/api/github/runs/${runId}/jobs`)).json();
   if (!data.ok) {
     $("gh-jobs-detail").innerHTML = `<p class="muted">${escapeHtml(data.error)}</p>`;
     return;
@@ -411,7 +663,7 @@ $("btn-gh-dispatch").addEventListener("click", async () => {
     $("gh-dispatch-msg").innerHTML = `<span style="color:#4ade80;">${escapeHtml(data.message)}</span>`;
     setTimeout(loadGitHubRuns, 2500);
   } else {
-    $("gh-dispatch-msg").innerHTML = `<span style="color:#f87171;">${escapeHtml(data.error)}</span>`;
+    $("gh-dispatch-msg").innerHTML = `<span style="color:#ff6b98;">${escapeHtml(data.error)}</span>`;
   }
 });
 
@@ -424,17 +676,21 @@ function setupGhPolling() {
   }, 5000);
 }
 
-// --- History ---
-async function loadHistory() {
-  const res = await fetch("/api/runs");
-  const data = await res.json();
+// --- History & Global Search ---
+function renderHistoryTable(runs) {
   const tbody = $("history-tbody");
-  const runs = data.runs || [];
-  if (!runs.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="muted">Aún no hay ejecuciones registradas.</td></tr>`;
+  const q = ($("global-search")?.value || "").trim().toLowerCase();
+  const filtered = q
+    ? runs.filter((r) =>
+        `${r.run_id} ${r.ticket_id} ${r.script_name} ${r.profile}`.toLowerCase().includes(q)
+      )
+    : runs;
+
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="muted">No hay ejecuciones que coincidan.</td></tr>`;
     return;
   }
-  tbody.innerHTML = runs.map((r) => `
+  tbody.innerHTML = filtered.map((r) => `
     <tr>
       <td><code>${escapeHtml(r.run_id)}</code></td>
       <td><strong>${escapeHtml(r.ticket_id)}</strong></td>
@@ -452,10 +708,24 @@ async function loadHistory() {
   `).join("");
 }
 
+async function loadHistory() {
+  const data = await (await fetch("/api/runs")).json();
+  cachedRuns = data.runs || [];
+  renderHistoryTable(cachedRuns);
+}
+
 $("btn-refresh-history").addEventListener("click", loadHistory);
+$("global-search").addEventListener("input", () => {
+  renderHistoryTable(cachedRuns);
+  if ($("global-search").value.trim() && $("tab-dashboard").classList.contains("active")) {
+    switchView("history");
+  }
+});
 
 // Boot
+bindControlSwitches();
 loadHealthAndMeta();
 loadRequests();
 loadHistory();
+loadMetrics();
 setupGhPolling();

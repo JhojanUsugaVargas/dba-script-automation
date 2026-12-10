@@ -115,3 +115,14 @@ def test_web_upload_request_and_reject_traversal(tmp_path: Path, monkeypatch) ->
     assert runs_resp.status_code == 200
     gh_resp = client.get("/api/github/status")
     assert gh_resp.status_code == 200
+
+
+def test_web_metrics_endpoint() -> None:
+    client = TestClient(web.app)
+    resp = client.get("/api/metrics")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "total_requests" in data
+    assert "total_runs" in data
+    assert "success_rate_pct" in data
+    assert "recent_series" in data

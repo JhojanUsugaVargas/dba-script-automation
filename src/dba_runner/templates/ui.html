@@ -7,295 +7,597 @@
   <link rel="stylesheet" href="/static/app.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-left">
-      <div class="logo">DB</div>
-      <div>
-        <h1>DBA Script Automation</h1>
-        <p class="subtitle">Portal de carga, validación SQL, ejecución guiada y monitor de GitHub Actions</p>
+  <div class="app-shell">
+    <!-- TOP BAR -->
+    <header class="topbar">
+      <div class="brand-cluster">
+        <div class="brand-orb">DB</div>
+        <div class="brand-box">DBA OPS</div>
       </div>
+
+      <nav class="topnav" aria-label="Navegación principal">
+        <button class="topnav-link active" data-nav="dashboard">Resumen</button>
+        <button class="topnav-link" data-nav="upload">Cargar .sql</button>
+        <button class="topnav-link" data-nav="live">Ejecución en Vivo</button>
+        <button class="topnav-link" data-nav="github">GitHub Actions</button>
+        <button class="topnav-link" data-nav="history">Historial</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="M20 20l-3.5-3.5"></path>
+          </svg>
+          <input id="global-search" type="text" placeholder="Buscar ticket o script..." />
+        </div>
+
+        <span id="badge-sql" class="status-chip" title="Instancia SQL Server Local">
+          <span class="dot dot-cyan"></span>
+          <span class="chip-text">SQL Local</span>
+        </span>
+
+        <span id="badge-gh" class="status-chip" title="Estado conexión GitHub Actions">
+          <span class="dot dot-warn"></span>
+          <span class="chip-text">GitHub</span>
+        </span>
+
+        <button id="btn-bell" class="icon-btn" title="Ir al historial de ejecuciones" data-nav="history">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2c0 .5-.2 1-.6 1.4L4 17h5"></path>
+            <path d="M9 17a3 3 0 0 0 6 0"></path>
+          </svg>
+          <span id="notif-count" class="notif-badge">0</span>
+        </button>
+
+        <button id="btn-init-lab" class="btn-ghost-sm" title="Recrear 250 filas de prueba en DbFondos_Lab_PRD y UAT">
+          Reiniciar Lab
+        </button>
+
+        <div class="avatar-circle" title="Jhojan Usuga — DBA">JU</div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <!-- LEFT SIDEBAR -->
+      <aside class="sidebar">
+        <div class="sidebar-label">OPERACIONES</div>
+
+        <nav class="sidenav">
+          <button class="sidenav-item active" data-nav="dashboard">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"></path>
+            </svg>
+            <span>Resumen</span>
+          </button>
+
+          <button class="sidenav-item" data-nav="upload">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            </svg>
+            <span>Cargar Script (.sql)</span>
+          </button>
+
+          <button class="sidenav-item" data-nav="live">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+              <path d="M8 10l3 2.5L8 15M13 15h4"></path>
+            </svg>
+            <span>Ejecución en Vivo</span>
+          </button>
+
+          <button class="sidenav-item" data-nav="github">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8">
+              <circle cx="6" cy="6" r="2.5"></circle>
+              <circle cx="18" cy="6" r="2.5"></circle>
+              <circle cx="12" cy="18" r="2.5"></circle>
+              <path d="M6 8.5v2a4 4 0 0 0 6 3.5m6-5.5v2a4 4 0 0 1-6 3.5v1.5"></path>
+            </svg>
+            <span>GitHub Actions</span>
+          </button>
+
+          <button class="sidenav-item" data-nav="history">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M12 7v5l3 2"></path>
+            </svg>
+            <span>Historial y Evidencias</span>
+          </button>
+        </nav>
+
+        <!-- BOTTOM SIDEBAR DIAL WIDGET -->
+        <div class="sidebar-dial-card">
+          <div class="dial-wrapper">
+            <svg viewBox="0 0 120 120" class="dial-svg">
+              <defs>
+                <linearGradient id="dialGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#f72564" />
+                  <stop offset="100%" stop-color="#ff5e7e" />
+                </linearGradient>
+              </defs>
+              <circle cx="60" cy="60" r="46" class="dial-track" />
+              <circle cx="60" cy="60" r="35" class="dial-dashed" />
+              <circle id="sidebar-dial-arc" cx="60" cy="60" r="46" class="dial-arc" stroke="url(#dialGrad)" />
+              <polygon points="60,4 55,13 65,13" fill="#f72564" />
+            </svg>
+            <div class="dial-center">
+              <div id="dial-value" class="dial-number">0</div>
+              <div class="dial-sub">BACKUPS + SQL</div>
+            </div>
+          </div>
+          <div class="dial-footer">TAREAS AUDITADAS</div>
+        </div>
+
+        <div class="sidebar-foot" id="sidebar-root-hint">MDGOTINT64335\INSTANCIALOCAL</div>
+      </aside>
+
+      <!-- MAIN RECESSED WORKSPACE -->
+      <main class="workspace">
+        <!-- PANEL 0: RESUMEN (EXECUTIVE DASHBOARD) -->
+        <section id="tab-dashboard" class="tab-panel active">
+          <!-- TOP UNIFIED 3-COLUMN KPI STRIP -->
+          <div class="kpi-strip card-elevated">
+            <div class="kpi-cell">
+              <div class="kpi-icon">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <path d="M14 2v6h6M8 13h8M8 17h5"></path>
+                </svg>
+              </div>
+              <div class="kpi-text">
+                <div class="kpi-title">Solicitudes SQL</div>
+                <div class="kpi-sub">Tickets cargados y validados</div>
+              </div>
+              <div id="kpi-requests" class="kpi-pill pill-glow-cyan">0</div>
+            </div>
+
+            <div class="kpi-cell">
+              <div class="kpi-icon">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                  <path d="M8 12l2.5 2.5L16 9"></path>
+                </svg>
+              </div>
+              <div class="kpi-text">
+                <div class="kpi-title">Ejecuciones Exitosas</div>
+                <div class="kpi-sub">Pipelines completados sin error</div>
+              </div>
+              <div id="kpi-runs-ok" class="kpi-pill pill-glow-cyan">0</div>
+            </div>
+
+            <div class="kpi-cell">
+              <div class="kpi-icon">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <ellipse cx="12" cy="6" rx="8" ry="3"></ellipse>
+                  <path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"></path>
+                  <path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path>
+                </svg>
+              </div>
+              <div class="kpi-text">
+                <div class="kpi-title">Backups Completados</div>
+                <div class="kpi-sub">Respaldos previos verificados</div>
+              </div>
+              <div id="kpi-backups" class="kpi-pill pill-glow-cyan">0</div>
+            </div>
+          </div>
+
+          <!-- BENTO 3-COLUMN ANALYTICS GRID -->
+          <div class="bento-grid">
+            <!-- COLUMN 1: GAUGES + SPARKLINES -->
+            <div class="bento-col">
+              <div class="twin-gauges">
+                <div class="card-elevated gauge-card">
+                  <svg viewBox="0 0 140 86" class="semi-svg">
+                    <defs>
+                      <linearGradient id="gPink" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stop-color="#f72564" />
+                        <stop offset="100%" stop-color="#ff6b6b" />
+                      </linearGradient>
+                    </defs>
+                    <path d="M 18 72 A 52 52 0 0 1 122 72" class="semi-track" />
+                    <path id="gauge-success-arc" d="M 18 72 A 52 52 0 0 1 122 72" class="semi-arc" stroke="url(#gPink)" />
+                  </svg>
+                  <div id="gauge-success-val" class="gauge-pct">0%</div>
+                  <div class="gauge-label">Éxito de Ejecuciones</div>
+                  <div id="gauge-success-sub" class="gauge-sub">0 de 0 corridas</div>
+                </div>
+
+                <div class="card-elevated gauge-card">
+                  <svg viewBox="0 0 140 86" class="semi-svg">
+                    <defs>
+                      <linearGradient id="gViolet" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stop-color="#00d2ff" />
+                        <stop offset="100%" stop-color="#7b61ff" />
+                      </linearGradient>
+                    </defs>
+                    <path d="M 18 72 A 52 52 0 0 1 122 72" class="semi-track" />
+                    <path id="gauge-clean-arc" d="M 18 72 A 52 52 0 0 1 122 72" class="semi-arc" stroke="url(#gViolet)" />
+                  </svg>
+                  <div id="gauge-clean-val" class="gauge-pct">100%</div>
+                  <div class="gauge-label">Scripts Validados</div>
+                  <div id="gauge-clean-sub" class="gauge-sub">Sin reglas bloqueantes</div>
+                </div>
+              </div>
+
+              <div class="card-elevated spark-card">
+                <div class="spark-head">
+                  <div>
+                    <div class="card-title-sm">Promedio Backup</div>
+                    <div id="spark-bkp-val" class="spark-metric">0.00 s</div>
+                  </div>
+                  <span class="mini-tag tag-cyan">PRD + UAT</span>
+                </div>
+                <svg id="spark-bkp-svg" viewBox="0 0 300 78" class="chart-svg"></svg>
+              </div>
+
+              <div class="card-elevated spark-card">
+                <div class="spark-head">
+                  <div>
+                    <div class="card-title-sm">Promedio Script SQL</div>
+                    <div id="spark-sql-val" class="spark-metric">0.00 s</div>
+                  </div>
+                  <span class="mini-tag tag-pink">sqlcmd</span>
+                </div>
+                <svg id="spark-sql-svg" viewBox="0 0 300 78" class="chart-svg"></svg>
+              </div>
+            </div>
+
+            <!-- COLUMN 2: CONTROL SWITCHES + TREND CHART -->
+            <div class="bento-col">
+              <div class="card-elevated switches-card">
+                <div class="switch-row">
+                  <label class="switch">
+                    <input type="checkbox" id="sw-dryrun" />
+                    <span class="slider"></span>
+                  </label>
+                  <div class="switch-info">
+                    <div class="switch-title">MODO SIMULACIÓN (DRY-RUN)</div>
+                    <div class="switch-sub">Valida flujo completo sin alterar BD</div>
+                  </div>
+                </div>
+
+                <div class="switch-row">
+                  <label class="switch">
+                    <input type="checkbox" id="sw-gh-poll" checked />
+                    <span class="slider"></span>
+                  </label>
+                  <div class="switch-info">
+                    <div class="switch-title">AUTO-POLLING GITHUB (5S)</div>
+                    <div class="switch-sub">Refresco continuo de pipelines Actions</div>
+                  </div>
+                </div>
+
+                <div class="switch-row">
+                  <label class="switch">
+                    <input type="checkbox" id="sw-autostop" checked disabled />
+                    <span class="slider"></span>
+                  </label>
+                  <div class="switch-info">
+                    <div class="switch-title">AUTO-APAGADO RDS UAT</div>
+                    <div class="switch-sub">Política obligatoria en bloque finally</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card-elevated trend-card">
+                <div class="card-header-tight">
+                  <div class="card-title-sm">Tendencia de Duración Total (s)</div>
+                  <button class="btn-ghost-sm" data-nav="live">Ir a Ejecutar →</button>
+                </div>
+                <svg id="trend-area-svg" viewBox="0 0 320 170" class="chart-svg"></svg>
+              </div>
+            </div>
+
+            <!-- COLUMN 3: GROUPED BARS + PROGRESS + SMOOTH WAVE -->
+            <div class="bento-col">
+              <div class="card-elevated bars-card">
+                <svg id="grouped-bars-svg" viewBox="0 0 320 96" class="chart-svg"></svg>
+                <div class="bars-pills">
+                  <div class="bar-stat"><span>PRD</span><strong id="stat-prd" class="txt-pink">0</strong></div>
+                  <div class="bar-stat"><span>UAT</span><strong id="stat-uat" class="txt-cyan">0</strong></div>
+                  <div class="bar-stat"><span>Total</span><strong id="stat-total" class="txt-amber">0</strong></div>
+                </div>
+              </div>
+
+              <div class="card-elevated progress-card">
+                <div class="prog-row">
+                  <div class="prog-meta">
+                    <span>Cobertura de Backups</span>
+                    <strong id="prog-bkp-pct">0%</strong>
+                  </div>
+                  <div class="prog-track">
+                    <div id="prog-bkp-fill" class="prog-fill fill-cyan" style="width: 0%;"></div>
+                  </div>
+                </div>
+
+                <div class="prog-row">
+                  <div class="prog-meta">
+                    <span>Borradores .EML Generados</span>
+                    <strong id="prog-eml-pct">0%</strong>
+                  </div>
+                  <div class="prog-track">
+                    <div id="prog-eml-fill" class="prog-fill fill-pink" style="width: 0%;"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card-elevated wave-card">
+                <div class="card-header-tight">
+                  <div class="card-title-sm">Actividad Reciente (Backups vs Script)</div>
+                  <span id="wave-peak-badge" class="mini-tag tag-violet">0 runs</span>
+                </div>
+                <svg id="wave-chart-svg" viewBox="0 0 320 148" class="chart-svg"></svg>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PANEL 1: UPLOAD & EMAIL PARSER -->
+        <section id="tab-upload" class="tab-panel">
+          <div class="grid-2">
+            <div class="card-elevated">
+              <div class="card-header">
+                <h2>Pegar correo del requerimiento</h2>
+                <span class="hint">Autocompleta ticket, cuenta, BD, ambientes y hora</span>
+              </div>
+              <textarea id="email-raw" rows="6" placeholder="Pega aquí el texto del correo recibido (Cuenta, Ambiente, Base de datos, Caso cliente, Scripts, IMPORTANTE! EJECUTAR EL SCRIPT A LAS 10PM...)"></textarea>
+              <div class="actions-row" style="margin-top: 10px;">
+                <button id="btn-parse-email" class="btn btn-secondary">Extraer datos del correo</button>
+                <span id="parse-status" class="status-msg"></span>
+              </div>
+
+              <hr class="divider" />
+
+              <h2>Cargar archivo .sql</h2>
+              <div id="dropzone" class="dropzone">
+                <input type="file" id="sql-file-input" accept=".sql" hidden />
+                <p class="drop-title">Arrastra aquí tu archivo <strong>.sql</strong> o haz clic para seleccionarlo</p>
+                <p id="selected-file-name" class="drop-sub">Ningún archivo seleccionado (también puedes pegar o editar SQL abajo)</p>
+              </div>
+
+              <div class="form-group" style="margin-top: 14px;">
+                <label for="sql-editor">Vista previa / contenido del script SQL</label>
+                <textarea id="sql-editor" rows="10" class="code-input" placeholder="-- Pega o carga un script .sql aquí..."></textarea>
+              </div>
+
+              <div id="validation-box" class="validation-box hidden"></div>
+            </div>
+
+            <div class="card-elevated">
+              <h2>Datos del Requerimiento</h2>
+              <form id="upload-form">
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="f-ticket">Ticket / Caso *</label>
+                    <input id="f-ticket" type="text" required placeholder="MKRS-5750" />
+                  </div>
+                  <div class="form-group">
+                    <label for="f-account">Cuenta / Cliente</label>
+                    <input id="f-account" type="text" placeholder="Valores Bancolombia" />
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="f-title">Descripción del caso</label>
+                  <input id="f-title" type="text" placeholder="Limpiar fechas de vencimiento vencidas" />
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="f-database">Base de datos *</label>
+                    <input id="f-database" type="text" required value="DbFondos" />
+                  </div>
+                  <div class="form-group">
+                    <label for="f-scheduled">Hora programada (opcional)</label>
+                    <input id="f-scheduled" type="text" placeholder="22:00" />
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label>Ambientes a ejecutar *</label>
+                  <div class="checks-row">
+                    <label class="check-pill"><input type="checkbox" id="env-prd" checked /> Producción (prd)</label>
+                    <label class="check-pill"><input type="checkbox" id="env-uat" checked /> Calidad (uat)</label>
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="f-script-name">Nombre archivo .sql</label>
+                    <input id="f-script-name" type="text" value="script.sql" />
+                  </div>
+                  <div class="form-group">
+                    <label for="f-modtype">Tipo de modificación</label>
+                    <input id="f-modtype" type="text" value="Actualización de información en una tabla" />
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="f-req-name">Solicitante</label>
+                    <input id="f-req-name" type="text" placeholder="Nombre del solicitante" />
+                  </div>
+                  <div class="form-group">
+                    <label for="f-req-email">Correo solicitante</label>
+                    <input id="f-req-email" type="email" placeholder="solicitante@empresa.com" />
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="f-cc">CC (separados por coma)</label>
+                  <input id="f-cc" type="text" placeholder="dba@empresa.com, equipo@empresa.com" />
+                </div>
+
+                <div class="form-group">
+                  <label for="f-subject">Asunto del correo</label>
+                  <input id="f-subject" type="text" placeholder="Ejecutar script en el ambiente • Producción • Calidad" />
+                </div>
+
+                <div class="actions-row wrap">
+                  <button type="button" id="btn-validate-only" class="btn btn-secondary">Validar SQL</button>
+                  <button type="button" id="btn-save-request" class="btn btn-secondary">Guardar Solicitud</button>
+                  <button type="button" id="btn-save-dryrun" class="btn btn-primary-outline">Guardar + Simular</button>
+                  <button type="button" id="btn-save-run" class="btn btn-primary">Guardar + Ejecutar Local</button>
+                </div>
+                <div id="upload-feedback" class="feedback-msg"></div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- PANEL 2: LIVE EXECUTION -->
+        <section id="tab-live" class="tab-panel">
+          <div class="card-elevated">
+            <div class="toolbar">
+              <div class="form-group">
+                <label for="live-request">Solicitud</label>
+                <select id="live-request"></select>
+              </div>
+              <div class="form-group">
+                <label for="live-profile">Perfil</label>
+                <select id="live-profile">
+                  <option value="local_lab">local_lab (SQL Server Local)</option>
+                  <option value="aws_rds_example">aws_rds_example (AWS RDS)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="live-run-at">Programar (HH:MM)</label>
+                <input id="live-run-at" type="text" placeholder="Inmediato" style="width: 120px;" />
+              </div>
+              <div class="form-group" style="justify-content: flex-end;">
+                <label class="check-pill"><input type="checkbox" id="live-dry-run" /> Dry-Run (simular)</label>
+              </div>
+              <div class="form-group" style="justify-content: flex-end;">
+                <button id="btn-start-live" class="btn btn-primary">Ejecutar Ahora</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-top: 16px;">
+            <div class="card-elevated">
+              <div class="card-header">
+                <h2>Pasos del Pipeline</h2>
+                <span id="live-job-badge" class="pill pill-neutral">Sin ejecución activa</span>
+              </div>
+              <div id="stepper" class="stepper">
+                <p class="muted">Selecciona una solicitud y presiona <strong>Ejecutar Ahora</strong> para ver el progreso en tiempo real.</p>
+              </div>
+
+              <div id="live-artifacts" class="artifacts-box hidden">
+                <h3>Evidencias generadas</h3>
+                <div class="actions-row wrap">
+                  <a id="art-report" href="#" target="_blank" class="btn btn-primary btn-sm">Ver Reporte HTML</a>
+                  <a id="art-eml" href="#" class="btn btn-secondary btn-sm">Descargar Borrador Outlook (.eml)</a>
+                  <a id="art-audit" href="#" target="_blank" class="btn btn-secondary btn-sm">Ver JSON</a>
+                </div>
+              </div>
+            </div>
+
+            <div class="card-elevated">
+              <div class="card-header">
+                <h2>Consola en Vivo</h2>
+                <span class="mini-tag tag-cyan">Streaming SSE</span>
+              </div>
+              <pre id="live-console" class="console-box">Esperando ejecución...</pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- PANEL 3: GITHUB ACTIONS -->
+        <section id="tab-github" class="tab-panel">
+          <div class="card-elevated">
+            <div class="card-header">
+              <div>
+                <h2>Monitor de Pipelines — GitHub Actions</h2>
+                <p id="gh-repo-info" class="hint">Cargando configuración...</p>
+              </div>
+              <div class="actions-row wrap">
+                <label class="check-pill"><input type="checkbox" id="gh-autorefresh" checked /> Auto-actualizar (5s)</label>
+                <button id="btn-gh-refresh" class="btn btn-secondary btn-sm">Actualizar</button>
+                <a id="gh-actions-link" href="#" target="_blank" class="btn btn-secondary btn-sm">Abrir GitHub Actions</a>
+              </div>
+            </div>
+
+            <div id="gh-setup-banner" class="alert-box hidden">
+              <strong>Conecta tu repositorio de GitHub:</strong> agrega tu Personal Access Token en <code>.env</code> como <code>GITHUB_TOKEN=...</code> y presiona <strong>Actualizar</strong>.
+            </div>
+
+            <div class="toolbar" style="margin-top: 12px;">
+              <div class="form-group">
+                <label for="gh-request">Solicitud a disparar</label>
+                <select id="gh-request"></select>
+              </div>
+              <div class="form-group">
+                <label for="gh-profile">Perfil</label>
+                <select id="gh-profile">
+                  <option value="local_lab">local_lab</option>
+                  <option value="aws_rds_example">aws_rds_example</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="gh-run-at">Hora (HH:MM)</label>
+                <input id="gh-run-at" type="text" placeholder="Opcional" style="width: 110px;" />
+              </div>
+              <div class="form-group" style="justify-content: flex-end;">
+                <label class="check-pill"><input type="checkbox" id="gh-dry-run" checked /> Dry-Run</label>
+              </div>
+              <div class="form-group" style="justify-content: flex-end;">
+                <button id="btn-gh-dispatch" class="btn btn-primary">Disparar Workflow</button>
+              </div>
+            </div>
+            <div id="gh-dispatch-msg" class="feedback-msg"></div>
+          </div>
+
+          <div class="grid-2" style="margin-top: 16px;">
+            <div class="card-elevated">
+              <h2>Ejecuciones Recientes</h2>
+              <div id="gh-runs-list" class="gh-runs-list">
+                <p class="muted">Cargando ejecuciones...</p>
+              </div>
+            </div>
+            <div class="card-elevated">
+              <div class="card-header">
+                <h2>Detalle de Jobs y Steps</h2>
+                <span id="gh-selected-run" class="hint">Selecciona una ejecución</span>
+              </div>
+              <div id="gh-jobs-detail">
+                <p class="muted">Haz clic en cualquier ejecución de la izquierda para inspeccionar sus jobs, steps y enlace de aprobación.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PANEL 4: HISTORY -->
+        <section id="tab-history" class="tab-panel">
+          <div class="card-elevated">
+            <div class="card-header">
+              <h2>Historial de Ejecuciones (<code>runs/</code>)</h2>
+              <button id="btn-refresh-history" class="btn btn-secondary btn-sm">Actualizar</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Run ID</th>
+                    <th>Ticket</th>
+                    <th>Script</th>
+                    <th>Perfil</th>
+                    <th>Ambientes</th>
+                    <th>Estado</th>
+                    <th>Inicio</th>
+                    <th>Evidencias</th>
+                  </tr>
+                </thead>
+                <tbody id="history-tbody">
+                  <tr><td colspan="8" class="muted">Cargando historial...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
     </div>
-    <div class="topbar-right">
-      <span id="badge-sql" class="pill pill-neutral">SQL: conectando...</span>
-      <span id="badge-gh" class="pill pill-neutral">GitHub: ...</span>
-      <button id="btn-init-lab" class="btn btn-secondary btn-sm" title="Recrea las 250 filas de prueba en DbFondos_Lab_PRD y UAT">
-        Reiniciar Lab Local
-      </button>
-    </div>
-  </header>
-
-  <nav class="tabs">
-    <button class="tab active" data-tab="upload">1. Cargar Script (.sql)</button>
-    <button class="tab" data-tab="live">2. Ejecución en Vivo</button>
-    <button class="tab" data-tab="github">3. GitHub Actions</button>
-    <button class="tab" data-tab="history">4. Historial y Evidencias</button>
-  </nav>
-
-  <main class="container">
-    <!-- TAB 1: UPLOAD & EMAIL PARSER -->
-    <section id="tab-upload" class="tab-panel active">
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-header">
-            <h2>Pegar correo del requerimiento (Opcional)</h2>
-            <span class="hint">Autocompleta ticket, cuenta, BD, ambientes y hora</span>
-          </div>
-          <textarea id="email-raw" rows="6" placeholder="Pega aquí el texto del correo recibido (Cuenta, Ambiente, Base de datos, Caso cliente, Scripts, IMPORTANTE! EJECUTAR EL SCRIPT A LAS 10PM...)"></textarea>
-          <div class="actions-row">
-            <button id="btn-parse-email" class="btn btn-secondary">Extraer datos del correo</button>
-            <span id="parse-status" class="status-msg"></span>
-          </div>
-
-          <hr class="divider" />
-
-          <h2>Cargar archivo .sql</h2>
-          <div id="dropzone" class="dropzone">
-            <input type="file" id="sql-file-input" accept=".sql" hidden />
-            <p class="drop-title">Arrastra aquí tu archivo <strong>.sql</strong> o haz clic para seleccionarlo</p>
-            <p id="selected-file-name" class="drop-sub">Ningún archivo seleccionado (también puedes pegar o editar SQL abajo)</p>
-          </div>
-
-          <div class="form-group" style="margin-top: 12px;">
-            <label for="sql-editor">Vista previa / contenido del script SQL</label>
-            <textarea id="sql-editor" rows="10" class="code-input" placeholder="-- Pega o carga un script .sql aquí..."></textarea>
-          </div>
-
-          <div id="validation-box" class="validation-box hidden"></div>
-        </div>
-
-        <div class="card">
-          <h2>Datos del Requerimiento</h2>
-          <form id="upload-form">
-            <div class="form-row">
-              <div class="form-group">
-                <label for="f-ticket">Ticket / Caso *</label>
-                <input id="f-ticket" type="text" required placeholder="MKRS-5750" />
-              </div>
-              <div class="form-group">
-                <label for="f-account">Cuenta / Cliente</label>
-                <input id="f-account" type="text" placeholder="Valores Bancolombia" />
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label for="f-title">Descripción del caso</label>
-              <input id="f-title" type="text" placeholder="Limpiar fechas de vencimiento vencidas" />
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label for="f-database">Base de datos *</label>
-                <input id="f-database" type="text" required value="DbFondos" />
-              </div>
-              <div class="form-group">
-                <label for="f-scheduled">Hora programada (opcional)</label>
-                <input id="f-scheduled" type="text" placeholder="22:00" />
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label>Ambientes a ejecutar *</label>
-              <div class="checks-row">
-                <label class="check-pill"><input type="checkbox" id="env-prd" checked /> Producción (prd)</label>
-                <label class="check-pill"><input type="checkbox" id="env-uat" checked /> Calidad (uat)</label>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label for="f-script-name">Nombre archivo .sql</label>
-                <input id="f-script-name" type="text" value="script.sql" />
-              </div>
-              <div class="form-group">
-                <label for="f-modtype">Tipo de modificación</label>
-                <input id="f-modtype" type="text" value="Actualización de información en una tabla" />
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label for="f-req-name">Solicitante</label>
-                <input id="f-req-name" type="text" placeholder="Nombre del solicitante" />
-              </div>
-              <div class="form-group">
-                <label for="f-req-email">Correo solicitante</label>
-                <input id="f-req-email" type="email" placeholder="solicitante@empresa.com" />
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label for="f-cc">CC (separados por coma)</label>
-              <input id="f-cc" type="text" placeholder="dba@empresa.com, equipo@empresa.com" />
-            </div>
-
-            <div class="form-group">
-              <label for="f-subject">Asunto del correo</label>
-              <input id="f-subject" type="text" placeholder="Ejecutar script en el ambiente • Producción • Calidad" />
-            </div>
-
-            <div class="actions-row wrap">
-              <button type="button" id="btn-validate-only" class="btn btn-secondary">Validar SQL</button>
-              <button type="button" id="btn-save-request" class="btn btn-secondary">Guardar Solicitud</button>
-              <button type="button" id="btn-save-dryrun" class="btn btn-primary-outline">Guardar + Simular</button>
-              <button type="button" id="btn-save-run" class="btn btn-primary">Guardar + Ejecutar Local</button>
-            </div>
-            <div id="upload-feedback" class="feedback-msg"></div>
-          </form>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 2: LIVE EXECUTION -->
-    <section id="tab-live" class="tab-panel">
-      <div class="card">
-        <div class="toolbar">
-          <div class="form-group">
-            <label for="live-request">Solicitud</label>
-            <select id="live-request"></select>
-          </div>
-          <div class="form-group">
-            <label for="live-profile">Perfil</label>
-            <select id="live-profile">
-              <option value="local_lab">local_lab (SQL Server Local)</option>
-              <option value="aws_rds_example">aws_rds_example (AWS RDS)</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="live-run-at">Programar (HH:MM)</label>
-            <input id="live-run-at" type="text" placeholder="Inmediato" style="width: 120px;" />
-          </div>
-          <div class="form-group" style="justify-content: flex-end;">
-            <label class="check-pill"><input type="checkbox" id="live-dry-run" /> Dry-Run (simular)</label>
-          </div>
-          <div class="form-group" style="justify-content: flex-end;">
-            <button id="btn-start-live" class="btn btn-primary">Ejecutar Ahora</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid-2" style="margin-top: 16px;">
-        <div class="card">
-          <div class="card-header">
-            <h2>Pasos del Pipeline</h2>
-            <span id="live-job-badge" class="pill pill-neutral">Sin ejecución activa</span>
-          </div>
-          <div id="stepper" class="stepper">
-            <p class="muted">Selecciona una solicitud y presiona <strong>Ejecutar Ahora</strong> para ver el progreso en tiempo real.</p>
-          </div>
-
-          <div id="live-artifacts" class="artifacts-box hidden">
-            <h3>Evidencias generadas</h3>
-            <div class="actions-row">
-              <a id="art-report" href="#" target="_blank" class="btn btn-primary btn-sm">Ver Reporte HTML</a>
-              <a id="art-eml" href="#" class="btn btn-secondary btn-sm">Descargar Borrador Outlook (.eml)</a>
-              <a id="art-audit" href="#" target="_blank" class="btn btn-secondary btn-sm">Ver JSON</a>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <h2>Consola en Vivo</h2>
-            <span class="hint">Streaming SSE</span>
-          </div>
-          <pre id="live-console" class="console-box">Esperando ejecución...</pre>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 3: GITHUB ACTIONS -->
-    <section id="tab-github" class="tab-panel">
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Monitor de Pipelines — GitHub Actions</h2>
-            <p id="gh-repo-info" class="hint">Cargando configuración...</p>
-          </div>
-          <div class="actions-row">
-            <label class="check-pill"><input type="checkbox" id="gh-autorefresh" checked /> Auto-actualizar (5s)</label>
-            <button id="btn-gh-refresh" class="btn btn-secondary btn-sm">Actualizar</button>
-            <a id="gh-actions-link" href="#" target="_blank" class="btn btn-secondary btn-sm">Abrir GitHub Actions</a>
-          </div>
-        </div>
-
-        <div id="gh-setup-banner" class="alert-box hidden">
-          <strong>Conecta tu repositorio de GitHub:</strong> para disparar y monitorear workflows desde aquí, agrega tu Personal Access Token en <code>.env</code> como <code>GITHUB_TOKEN=ghp_...</code> (con permisos <code>repo</code> y <code>workflow</code>) y presiona <strong>Actualizar</strong>.
-        </div>
-
-        <div class="toolbar" style="margin-top: 12px;">
-          <div class="form-group">
-            <label for="gh-request">Solicitud a disparar</label>
-            <select id="gh-request"></select>
-          </div>
-          <div class="form-group">
-            <label for="gh-profile">Perfil</label>
-            <select id="gh-profile">
-              <option value="local_lab">local_lab</option>
-              <option value="aws_rds_example">aws_rds_example</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="gh-run-at">Hora (HH:MM)</label>
-            <input id="gh-run-at" type="text" placeholder="Opcional" style="width: 110px;" />
-          </div>
-          <div class="form-group" style="justify-content: flex-end;">
-            <label class="check-pill"><input type="checkbox" id="gh-dry-run" checked /> Dry-Run</label>
-          </div>
-          <div class="form-group" style="justify-content: flex-end;">
-            <button id="btn-gh-dispatch" class="btn btn-primary">Disparar Workflow</button>
-          </div>
-        </div>
-        <div id="gh-dispatch-msg" class="feedback-msg"></div>
-      </div>
-
-      <div class="grid-2" style="margin-top: 16px;">
-        <div class="card">
-          <h2>Ejecuciones Recientes</h2>
-          <div id="gh-runs-list" class="gh-runs-list">
-            <p class="muted">Cargando ejecuciones...</p>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-header">
-            <h2>Detalle de Jobs y Steps</h2>
-            <span id="gh-selected-run" class="hint">Selecciona una ejecución</span>
-          </div>
-          <div id="gh-jobs-detail">
-            <p class="muted">Haz clic en cualquier ejecución de la izquierda para inspeccionar sus jobs, steps y enlace de aprobación.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 4: HISTORY -->
-    <section id="tab-history" class="tab-panel">
-      <div class="card">
-        <div class="card-header">
-          <h2>Historial de Ejecuciones (<code>runs/</code>)</h2>
-          <button id="btn-refresh-history" class="btn btn-secondary btn-sm">Actualizar</button>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Run ID</th>
-                <th>Ticket</th>
-                <th>Script</th>
-                <th>Perfil</th>
-                <th>Ambientes</th>
-                <th>Estado</th>
-                <th>Inicio</th>
-                <th>Evidencias</th>
-              </tr>
-            </thead>
-            <tbody id="history-tbody">
-              <tr><td colspan="8" class="muted">Cargando historial...</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-  </main>
+  </div>
 
   <script src="/static/app.js"></script>
 </body>

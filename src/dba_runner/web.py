@@ -468,3 +468,127 @@ def api_github_dispatch(body: GitHubDispatchBody) -> dict[str, Any]:
         run_at=body.run_at,
         ref=body.ref,
     )
+
+
+@app.get("/api/metrics")
+def api_metrics() -> dict[str, Any]:
+    """Compute real operational metrics from requests/ and runs/."""
+    req_root = PROJECT_ROOT / "requests"
+    total_requests = 0
+    valid_requests = 0
+    if req_root.exists():
+        for req_file in sorted(req_root.glob("*/request.yaml")):
+            total_requests += 1
+            try:
+                spec = load_request(req_file)
+                findings = validate_sql_file(spec.script_path, spec.database)
+                if not any(f.severity == "ERROR" for f in findings):
+                    valid_requests += 1
+            except Exception:
+                pass
+
+    clean_sql_pct = round((valid_requests / total_requests) * 100) if total_requests else 100
+
+    runs_dir = PROJECT_ROOT / "runs"
+    total_runs = 0
+    successful_runs = 0
+    failed_runs = 0
+    total_backups = 0
+    successful_backups = 0
+    total_scripts = 0
+    eml_count = 0
+    prd_tasks = 0
+    uat_tasks = 0
+    backup_durations: list[float] = []
+    script_durations: list[float] = []
+    recent_series: list[dict[str, Any]] = []
+
+    if runs_dir.exists():
+        audit_files = sorted(runs_dir.glob("*/audit.json"))
+        for audit_file in audit_files:
+            try:
+                data = json.loads(audit_file.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+
+            total_runs += 1
+            ok = bool(data.get("overall_success", False))
+            if ok:
+                successful_runs += 1
+            else:
+                failed_runs += 1
+
+            run_dir = audit_file.parent
+            if (run_dir / "reply_draft.eml").exists():
+                eml_count += 1
+
+            run_backup_s = 0.0
+            run_script_s = 0.0
+            env_results = data.get("env_results") or []
+            for er in env_results:
+                env_key = str(er.get("env_key", "")).lower()
+                bkp = er.get("backup")
+                if bkp:
+                    total_backups += 1
+                    if bkp.get("lifecycle") == "SUCCESS":
+                        successful_backups += 1
+                    dur = float(bkp.get("duration_seconds") or 0.0)
+                    backup_durations.append(dur)
+                    run_backup_s += dur
+                    if env_key == "prd":
+                        prd_tasks += 1
+                    elif env_key == "uat":
+                        uat_tasks += 1
+
+                se = er.get("script_exec")
+                if se:
+                    total_scripts += 1
+                    dur_s = float(se.get("duration_seconds") or 0.0)
+                    script_durations.append(dur_s)
+                    run_script_s += dur_s
+                    if env_key == "prd":
+                        prd_tasks += 1
+                    elif env_key == "uat":
+                        uat_tasks += 1
+
+            req = data.get("request") or {}
+            recent_series.append(
+                {
+                    "run_id": data.get("run_id") or run_dir.name,
+                    "ticket_id": req.get("ticket_id", ""),
+                    "success": ok,
+                    "backup_seconds": round(run_backup_s, 2),
+                    "script_seconds": round(run_script_s, 2),
+                    "total_seconds": round(run_backup_s + run_script_s, 2),
+                    "env_count": len(env_results),
+                    "started_at": data.get("started_at", ""),
+                }
+            )
+
+    recent_series = recent_series[-10:]
+    success_rate_pct = round((successful_runs / total_runs) * 100) if total_runs else 0
+    backup_success_pct = round((successful_backups / total_backups) * 100) if total_backups else 0
+    eml_coverage_pct = round((eml_count / total_runs) * 100) if total_runs else 0
+    avg_backup_seconds = round(sum(backup_durations) / len(backup_durations), 2) if backup_durations else 0.0
+    avg_script_seconds = round(sum(script_durations) / len(script_durations), 2) if script_durations else 0.0
+
+    return {
+        "total_requests": total_requests,
+        "valid_requests": valid_requests,
+        "clean_sql_pct": clean_sql_pct,
+        "total_runs": total_runs,
+        "successful_runs": successful_runs,
+        "failed_runs": failed_runs,
+        "success_rate_pct": success_rate_pct,
+        "total_backups": total_backups,
+        "successful_backups": successful_backups,
+        "backup_success_pct": backup_success_pct,
+        "total_scripts": total_scripts,
+        "total_tasks_executed": total_backups + total_scripts,
+        "prd_tasks": prd_tasks,
+        "uat_tasks": uat_tasks,
+        "eml_coverage_pct": eml_coverage_pct,
+        "avg_backup_seconds": avg_backup_seconds,
+        "avg_script_seconds": avg_script_seconds,
+        "recent_series": recent_series,
+    }
