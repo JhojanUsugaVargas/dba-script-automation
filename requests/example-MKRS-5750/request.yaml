@@ -1,0 +1,17 @@
+ticket_id: "MKRS-5750"
+ticket_title: "Limpiar fechas de vencimiento vencidas (Demo Lab)"
+account: "Cuenta Demo"
+ar_ticket: "N/A"
+requester_name: "Equipo Solicitante"
+requester_email: "solicitante@example.com"
+cc_emails:
+  - "dba-team@example.com"
+modification_type: "Actualización de información en una tabla"
+database: "DbFondos"
+environments:
+  - "prd"
+  - "uat"
+script: "ActualizarFechaVtoCtaInv.sql"
+scheduled_time: "22:00"
+allow_risky_sql: false
+email_subject: "Ejecutar script en el ambiente • Producción • Calidad (Demo Lab)"

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8" /></head>
+<body style="font-family: Calibri, Arial, sans-serif; font-size: 14px; color: #1f2937;">
+  <p>Buenas noches,<br/>Espero que se encuentren bien.</p>
+
+  {% for env in report.env_results %}
+    {% if env.was_started %}
+      <p>En el ambiente de <strong>{{ env.display_name }}</strong>, se enciende la RDS (<code>{{ env.rds_identifier }}</code>), dado que estaba detenida.</p>
+    {% endif %}
+
+    {% if env.backup %}
+      <p>Se realiza backup de la base de datos que se va a ejecutar el script compartido en el entorno <strong>{{ env.display_name }}</strong>:</p>
+      <table border="1" cellpadding="6" cellspacing="0" style="border-collapse: collapse; border-color: #cbd5e1; font-size: 12px;">
+        <thead style="background-color: #f1f5f9;">
+          <tr>
+            <th>task_id</th>
+            <th>task_type</th>
+            <th>database_name</th>
+            <th>% complete</th>
+            <th>duration(s)</th>
+            <th>lifecycle</th>
+            <th>task_info</th>
+            <th>last_updated</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>{{ env.backup.task_id }}</td>
+            <td>{{ env.backup.task_type }}</td>
+            <td>{{ env.backup.database_name }}</td>
+            <td>{{ env.backup.percent_complete }}</td>
+            <td>{{ env.backup.duration_seconds }}</td>
+            <td><strong>{{ env.backup.lifecycle }}</strong></td>
+            <td>{{ env.backup.details }}</td>
+            <td>{{ env.backup.timestamp }}</td>
+          </tr>
+        </tbody>
+      </table>
+    {% endif %}
+
+    {% if env.script_exec %}
+      <p>Se ejecuta el script compartido (<code>{{ env.script_exec.script_name }}</code>) en <strong>{{ env.display_name }}</strong>:</p>
+      <pre style="background-color: #f8fafc; border: 1px solid #cbd5e1; padding: 10px; font-family: Consolas, monospace; font-size: 12px; white-space: pre-wrap;">{{ env.script_exec.output_text or "(sin mensajes)" }}{% if env.script_exec.error_text %}
+
+{{ env.script_exec.error_text }}{% endif %}
+
+Completion time: {{ env.script_exec.completed_at }} (Duration: {{ env.script_exec.duration_seconds }}s, Exit code: {{ env.script_exec.exit_code }})</pre>
+    {% endif %}
+
+    {% if env.was_stopped %}
+      <p>Se detiene nuevamente la RDS en el entorno <strong>{{ env.display_name }}</strong> (<code>{{ env.rds_identifier }}</code> — Estado: <strong>{{ env.final_status }}</strong>).</p>
+    {% endif %}
+
+    {% if env.error_message %}
+      <p style="color: #b91c1c;"><strong>Observación / Error en {{ env.display_name }}:</strong> {{ env.error_message }}</p>
+    {% endif %}
+  {% endfor %}
+
+  <p>Quedo atento a cualquier validación adicional que requieran.<br/>Cordialmente,</p>
+</body>
+</html>

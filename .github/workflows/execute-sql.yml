@@ -1,0 +1,92 @@
+name: Execute DBA SQL Request (With Approval)
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_path:
+        description: "Ruta al archivo request.yaml"
+        required: true
+        default: "requests/example-MKRS-5750/request.yaml"
+      profile:
+        description: "Perfil de entornos en config/environments.yaml"
+        required: true
+        type: choice
+        default: "local_lab"
+        options:
+          - local_lab
+          - aws_rds_example
+      dry_run:
+        description: "Ejecutar en modo simulación (sin tocar BD)"
+        required: true
+        type: boolean
+        default: true
+      run_at:
+        description: "Hora local opcional (ej. 22:00). Vacío = inmediato"
+        required: false
+        default: ""
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install --no-deps -e .
+
+      - name: Validate SQL Safety
+        run: python -m dba_runner validate --request "${{ inputs.request_path }}"
+
+  execute:
+    needs: validate
+    # Configura este Environment en GitHub Settings -> Environments -> Required reviewers
+    environment: production-approval
+    # Usa un self-hosted runner en tu máquina o bastion con acceso a SQL Server / RDS
+    runs-on: self-hosted
+    env:
+      LOCAL_SQL_SERVER: ${{ secrets.LOCAL_SQL_SERVER }}
+      LOCAL_SQL_USER: ${{ secrets.LOCAL_SQL_USER }}
+      LOCAL_SQL_PASSWORD: ${{ secrets.LOCAL_SQL_PASSWORD }}
+      LOCAL_BACKUP_DIR: ${{ secrets.LOCAL_BACKUP_DIR }}
+      AWS_SQL_USER: ${{ secrets.AWS_SQL_USER }}
+      AWS_SQL_PASSWORD: ${{ secrets.AWS_SQL_PASSWORD }}
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python venv
+        shell: pwsh
+        run: |
+          if (!(Test-Path .venv)) { py -3.14 -m venv .venv }
+          .\.venv\Scripts\pip.exe install -r requirements.txt
+          .\.venv\Scripts\pip.exe install --no-deps -e .
+
+      - name: Run DBA Automation
+        shell: pwsh
+        run: |
+          $argsList = @(
+            "-m", "dba_runner", "run",
+            "--request", "${{ inputs.request_path }}",
+            "--config", "config/environments.yaml",
+            "--profile", "${{ inputs.profile }}"
+          )
+          if ("${{ inputs.dry_run }}" -eq "true") { $argsList += "--dry-run" }
+          if ("${{ inputs.run_at }}" -ne "") { $argsList += @("--run-at", "${{ inputs.run_at }}") }
+          .\.venv\Scripts\python.exe @argsList
+
+      - name: Upload Evidence Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dba-evidence-${{ github.run_id }}
+          path: runs/
+          retention-days: 90

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Reporte DBA - {{ report.request.ticket_id }}</title>
+  <style>
+    body { font-family: "Segoe UI", Arial, sans-serif; background: #f4f6f9; color: #1e293b; margin: 0; padding: 24px; }
+    .container { max-width: 980px; margin: 0 auto; background: #ffffff; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); padding: 28px; }
+    h1 { margin-top: 0; font-size: 22px; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; }
+    h2 { font-size: 17px; color: #1e3a8a; margin-top: 26px; }
+    .badge { display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+    .ok { background: #dcfce7; color: #166534; }
+    .fail { background: #fee2e2; color: #991b1b; }
+    .warn { background: #fef9c3; color: #854d0e; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #f1f5f9; font-weight: 600; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 14px; border-radius: 6px; overflow-x: auto; font-size: 12px; line-height: 1.45; white-space: pre-wrap; }
+    .env-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-top: 16px; background: #fafafa; }
+    .meta-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 20px; font-size: 13px; margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>
+      Reporte de Ejecución DBA — {{ report.request.ticket_id }}
+      {% if report.overall_success %}
+        <span class="badge ok">SUCCESS</span>
+      {% else %}
+        <span class="badge fail">FAILED</span>
+      {% endif %}
+      {% if report.dry_run %}
+        <span class="badge warn">DRY-RUN</span>
+      {% endif %}
+    </h1>
+
+    <div class="meta-grid">
+      <div><strong>Run ID:</strong> {{ report.run_id }}</div>
+      <div><strong>Perfil:</strong> {{ report.profile }}</div>
+      <div><strong>Cuenta:</strong> {{ report.request.account }}</div>
+      <div><strong>Caso Cliente:</strong> {{ report.request.ticket_id }} — {{ report.request.ticket_title }}</div>
+      <div><strong>Script:</strong> {{ report.request.script_path.name }}</div>
+      <div><strong>Tipo modificación:</strong> {{ report.request.modification_type }}</div>
+      <div><strong>Inicio:</strong> {{ report.started_at }}</div>
+      <div><strong>Fin:</strong> {{ report.finished_at }}</div>
+    </div>
+
+    <h2>1. Validación Estática del Script</h2>
+    {% if report.validation_findings %}
+      <table>
+        <thead>
+          <tr><th>Severidad</th><th>Regla</th><th>Línea</th><th>Detalle</th></tr>
+        </thead>
+        <tbody>
+          {% for f in report.validation_findings %}
+            <tr>
+              <td><span class="badge {{ 'fail' if f.severity == 'ERROR' else 'warn' }}">{{ f.severity }}</span></td>
+              <td>{{ f.rule }}</td>
+              <td>{{ f.line }}</td>
+              <td>{{ f.message }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p><span class="badge ok">SIN HALLAZGOS</span> El script pasó todas las validaciones automáticas.</p>
+    {% endif %}
+
+    <h2>2. Evidencias por Ambiente</h2>
+    {% for env in report.env_results %}
+      <div class="env-card">
+        <h3 style="margin-top:0;">
+          {{ env.display_name }} ({{ env.rds_identifier }} / {{ env.database_name }})
+          <span class="badge {{ 'ok' if env.success else 'fail' }}">{{ 'OK' if env.success else 'ERROR' }}</span>
+        </h3>
+        <p style="font-size:13px;">
+          <strong>Estado inicial:</strong> {{ env.initial_status }}
+          {% if env.was_started %} → <strong>Encendida automáticamente</strong>{% endif %}
+          | <strong>Estado final:</strong> {{ env.final_status }}
+          {% if env.was_stopped %} (detenida nuevamente al finalizar){% endif %}
+        </p>
+
+        {% if env.backup %}
+          <p style="font-size:13px; margin-bottom:4px;"><strong>Backup previo:</strong></p>
+          <table>
+            <thead>
+              <tr>
+                <th>task_id</th><th>task_type</th><th>database_name</th>
+                <th>% complete</th><th>duration (s)</th><th>lifecycle</th><th>ubicacion / detalle</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>{{ env.backup.task_id }}</td>
+                <td>{{ env.backup.task_type }}</td>
+                <td>{{ env.backup.database_name }}</td>
+                <td>{{ env.backup.percent_complete }}</td>
+                <td>{{ env.backup.duration_seconds }}</td>
+                <td><span class="badge {{ 'ok' if env.backup.lifecycle == 'SUCCESS' else 'fail' }}">{{ env.backup.lifecycle }}</span></td>
+                <td>{{ env.backup.details }}</td>
+              </tr>
+            </tbody>
+          </table>
+        {% endif %}
+
+        {% if env.script_exec %}
+          <p style="font-size:13px; margin-top:14px; margin-bottom:4px;">
+            <strong>Ejecución de {{ env.script_exec.script_name }}</strong>
+            (Exit code: {{ env.script_exec.exit_code }}, Duración: {{ env.script_exec.duration_seconds }}s, Fin: {{ env.script_exec.completed_at }}):
+          </p>
+          <pre>{{ env.script_exec.output_text or "(sin salida estándar)" }}{% if env.script_exec.error_text %}
+
+[STDERR]
+{{ env.script_exec.error_text }}{% endif %}</pre>
+        {% endif %}
+
+        {% if env.error_message %}
+          <p style="color:#991b1b; font-size:13px;"><strong>Error:</strong> {{ env.error_message }}</p>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+</body>
+</html>

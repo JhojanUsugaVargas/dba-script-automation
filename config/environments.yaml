@@ -1,0 +1,59 @@
+profiles:
+  local_lab:
+    prd:
+      display_name: "Producción (Lab Local)"
+      provider: "local_sqlserver"
+      server_env: "LOCAL_SQL_SERVER"
+      rds_identifier: "db-makers-fund-prd-bc-lab"
+      database: "DbFondos_Lab_PRD"
+      user_env: "LOCAL_SQL_USER"
+      password_env: "LOCAL_SQL_PASSWORD"
+      backup_dir_env: "LOCAL_BACKUP_DIR"
+      simulate_stopped: false
+      allow_auto_start: true
+      restore_stopped_state: false
+
+    uat:
+      display_name: "Calidad (Lab Local)"
+      provider: "local_sqlserver"
+      server_env: "LOCAL_SQL_SERVER"
+      rds_identifier: "db-makers-fund-uat-lab"
+      database: "DbFondos_Lab_UAT"
+      user_env: "LOCAL_SQL_USER"
+      password_env: "LOCAL_SQL_PASSWORD"
+      backup_dir_env: "LOCAL_BACKUP_DIR"
+      simulate_stopped: true
+      allow_auto_start: true
+      restore_stopped_state: true
+
+  aws_rds_example:
+    prd:
+      display_name: "Producción"
+      provider: "aws_rds"
+      rds_identifier: "db-makers-fund-prd-bc"
+      aws_region: "us-east-1"
+      database: "DbFondos"
+      s3_backup_bucket: "CHANGE_ME_S3_BACKUP_BUCKET"
+      s3_backup_prefix: "dba-backups/prd"
+      user_env: "AWS_SQL_USER"
+      password_env: "AWS_SQL_PASSWORD"
+      allow_auto_start: false
+      restore_stopped_state: false
+      # Opcional si se conecta mediante túnel SSM hacia un bastion:
+      # ssm_bastion_target: "i-0123456789abcdef0"
+      # local_port: 11433
+
+    uat:
+      display_name: "Calidad"
+      provider: "aws_rds"
+      rds_identifier: "db-makers-fund-uat"
+      aws_region: "us-east-1"
+      database: "DbFondos"
+      s3_backup_bucket: "CHANGE_ME_S3_BACKUP_BUCKET"
+      s3_backup_prefix: "dba-backups/uat"
+      user_env: "AWS_SQL_USER"
+      password_env: "AWS_SQL_PASSWORD"
+      allow_auto_start: true
+      restore_stopped_state: true
+      # ssm_bastion_target: "i-0123456789abcdef0"
+      # local_port: 11434
