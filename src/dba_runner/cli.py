@@ -316,6 +316,19 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0 if overall_success else 1
 
 
+def cmd_ui(args: argparse.Namespace) -> int:
+    import threading
+    import webbrowser
+    import uvicorn
+
+    url = f"http://{args.host}:{args.port}"
+    logger.info("Iniciando DBA Control Center en %s", url)
+    if args.open:
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    uvicorn.run("dba_runner.web:app", host=args.host, port=args.port, log_level="info")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dba-runner",
@@ -343,6 +356,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--respect-schedule", action="store_true")
     p_run.add_argument("--allow-risky", action="store_true")
     p_run.set_defaults(func=cmd_run)
+
+    p_ui = sub.add_parser("ui", help="Inicia el portal web DBA Control Center.")
+    p_ui.add_argument("--host", default="127.0.0.1")
+    p_ui.add_argument("--port", type=int, default=8000)
+    p_ui.add_argument("--open", action="store_true", help="Abre el navegador automáticamente.")
+    p_ui.set_defaults(func=cmd_ui)
 
     return parser
 

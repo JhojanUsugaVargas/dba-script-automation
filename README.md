@@ -85,3 +85,19 @@ Automatización en **Python** para ejecutar requerimientos DBA de scripts SQL de
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
 ```
+
+---
+
+## Portal Web (DBA Control Center)
+
+Para usar la interfaz gráfica (arrastrar el `.sql`, autocompletar desde el correo, ver ejecución paso a paso en tiempo real y monitorear GitHub Actions):
+
+```powershell
+.\.venv\Scripts\python.exe -m dba_runner ui --open
+```
+
+Esto abre `http://127.0.0.1:8000` con 4 pestañas:
+1. **Cargar Script (.sql)**: pega el correo para extraer los datos automáticamente, arrastra el archivo `.sql`, valida reglas de seguridad y guarda o ejecuta al instante.
+2. **Ejecución en Vivo**: muestra cada paso (`Validación` → `Encender RDS` → `Backup` → `Script` → `Detener RDS` → `Evidencias`) y la consola SQL en tiempo real.
+3. **GitHub Actions**: dispara `execute-sql.yml` y monitorea en vivo cada job y step (configurando `GITHUB_TOKEN` en `.env`).
+4. **Historial y Evidencias**: acceso directo al `report.html` y borrador `reply_draft.eml` de todas las ejecuciones.
