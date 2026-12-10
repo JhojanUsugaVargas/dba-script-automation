@@ -179,3 +179,38 @@ def test_github_job_logs_endpoint(monkeypatch) -> None:
     assert body["ok"] is True
     assert body["job_id"] == 12345
     assert "SQL> OK" in body["logs"]
+
+
+def test_dba_approval_for_risky_sql(tmp_path: Path, monkeypatch) -> None:
+    import argparse
+    import yaml
+    from dba_runner.cli import cmd_validate
+
+    monkeypatch.setattr(web, "PROJECT_ROOT", tmp_path)
+    (tmp_path / "requests").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "runs").mkdir(parents=True, exist_ok=True)
+
+    client = TestClient(web.app)
+    resp = client.post(
+        "/api/requests/upload",
+        data={
+            "ticket_id": "RISK-1",
+            "database": "DbFondos",
+            "environments": "prd",
+            "allow_risky_sql": "true",
+            "script_name": "bulk.sql",
+            "sql_content": "UPDATE dbo.CtaInversion SET Version = 1;",
+        },
+    )
+    assert resp.status_code == 200
+    req_file = tmp_path / "requests" / "RISK-1" / "request.yaml"
+    saved = yaml.safe_load(req_file.read_text(encoding="utf-8"))
+    assert saved["allow_risky_sql"] is True
+
+    # Approved risky SQL passes cmd_validate (0)
+    assert cmd_validate(argparse.Namespace(request=str(req_file))) == 0
+
+    # Unapproved risky SQL fails cmd_validate (1)
+    saved["allow_risky_sql"] = False
+    req_file.write_text(yaml.safe_dump(saved), encoding="utf-8")
+    assert cmd_validate(argparse.Namespace(request=str(req_file))) == 1

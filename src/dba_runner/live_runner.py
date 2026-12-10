@@ -219,9 +219,13 @@ class LiveRunManager:
                 self._append_log(job, f"  [{f.severity}] {f.rule} (línea {f.line}): {f.message}")
 
             if blocking and not (allow_risky or req.allow_risky_sql):
-                self._set_step(job, "validate", "failed", f"{len(blocking)} error(es) bloqueante(s)")
-                raise RuntimeError(f"Validación SQL bloqueada por {len(blocking)} error(es).")
-            self._set_step(job, "validate", "done", "Sin errores bloqueantes")
+                self._set_step(job, "validate", "failed", f"{len(blocking)} alerta(s) sin aprobación")
+                raise RuntimeError(f"Validación SQL requiere aprobación DBA por {len(blocking)} alerta(s).")
+            if blocking:
+                self._append_log(job, f"[APROBADO POR DBA] Continuando con {len(blocking)} alerta(s) de alto riesgo.")
+                self._set_step(job, "validate", "done", f"Aprobado por DBA ({len(blocking)} alerta(s))")
+            else:
+                self._set_step(job, "validate", "done", "Sin errores bloqueantes")
 
             # 2. Optional scheduled wait
             if run_at and not dry_run:

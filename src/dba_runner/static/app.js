@@ -5,6 +5,7 @@ let ghSelectedJobName = "";
 let ghRawLogText = "";
 let ghTimer = null;
 let cachedRuns = [];
+let requestsByPath = {};
 
 function $(id) { return document.getElementById(id); }
 
@@ -333,20 +334,35 @@ async function loadHealthAndMeta() {
 
 async function loadRequests() {
   const data = await (await fetch("/api/requests")).json();
+  requestsByPath = {};
   const selects = [$("live-request"), $("gh-request")];
   for (const sel of selects) {
     const prev = sel.value;
     sel.innerHTML = "";
     for (const r of data.requests || []) {
+      requestsByPath[r.request_path] = r;
       const opt = document.createElement("option");
       opt.value = r.request_path;
-      const errTag = r.errors > 0 ? ` [BLOQUEADO: ${r.errors}]` : "";
+      let errTag = "";
+      if (r.errors > 0) {
+        errTag = r.allow_risky_sql ? " [APROBADO DBA]" : ` [ALERTA: ${r.errors}]`;
+      }
       opt.textContent = `${r.ticket_id} — ${r.script_name || r.folder}${errTag}`;
       sel.appendChild(opt);
     }
     if (prev) sel.value = prev;
   }
+  syncLiveRiskCheckbox();
 }
+
+function syncLiveRiskCheckbox() {
+  const req = requestsByPath[$("live-request")?.value];
+  if ($("live-allow-risky") && req) {
+    $("live-allow-risky").checked = Boolean(req.allow_risky_sql);
+  }
+}
+
+$("live-request")?.addEventListener("change", syncLiveRiskCheckbox);
 
 // --- Lab Reset ---
 $("btn-init-lab").addEventListener("click", async () => {
@@ -436,12 +452,38 @@ function renderValidationBox(data) {
     return;
   }
   const badge = data.errors > 0
-    ? `<span class="pill pill-err">BLOQUEADO (${data.errors} errores)</span>`
+    ? `<span class="pill pill-warn">REQUIERE APROBACIÓN DBA (${data.errors} alerta(s))</span>`
     : `<span class="pill pill-warn">ADVERTENCIAS (${data.warnings})</span>`;
   const rows = (data.findings || []).map(
     (f) => `<div class="finding-item"><strong>[${escapeHtml(f.severity)}]</strong> ${escapeHtml(f.rule)} (línea ${f.line}): ${escapeHtml(f.message)}</div>`
   ).join("");
-  box.innerHTML = `${badge}<div style="margin-top:8px;">${rows}</div>`;
+  const approveBox = data.errors > 0
+    ? `<label class="risk-approve-box"><input type="checkbox" id="f-allow-risky" /> Confirmo que revisé este script y apruebo continuar bajo mi responsabilidad</label>`
+    : "";
+  box.innerHTML = `${badge}<div style="margin-top:8px;">${rows}</div>${approveBox}`;
+}
+
+function askRiskApprovalModal(findings) {
+  return new Promise((resolve) => {
+    const modal = $("risk-modal");
+    const list = $("risk-modal-list");
+    list.innerHTML = (findings || []).map(
+      (f) => `<div class="finding-item"><strong>[${escapeHtml(f.severity)}]</strong> ${escapeHtml(f.rule)} (línea ${f.line}): ${escapeHtml(f.message)}</div>`
+    ).join("");
+    modal.classList.remove("hidden");
+
+    const cleanup = (approved) => {
+      modal.classList.add("hidden");
+      $("btn-risk-approve").removeEventListener("click", onApprove);
+      $("btn-risk-cancel").removeEventListener("click", onCancel);
+      resolve(approved);
+    };
+    const onApprove = () => cleanup(true);
+    const onCancel = () => cleanup(false);
+
+    $("btn-risk-approve").addEventListener("click", onApprove);
+    $("btn-risk-cancel").addEventListener("click", onCancel);
+  });
 }
 
 $("btn-validate-only").addEventListener("click", validateCurrentSql);
@@ -457,6 +499,19 @@ async function saveRequestAndMaybeRun(mode) {
   if ($("env-uat").checked) envs.push("uat");
   if (!envs.length) { $("upload-feedback").textContent = "Selecciona al menos un ambiente."; return; }
 
+  const wasChecked = Boolean($("f-allow-risky")?.checked);
+  const valData = await validateCurrentSql();
+  let allowRisky = wasChecked;
+  if (valData.errors > 0 && !allowRisky) {
+    const approved = await askRiskApprovalModal(valData.findings);
+    if (!approved) {
+      $("upload-feedback").innerHTML = `<span style="color:#fde68a;">Operación cancelada para revisar el script.</span>`;
+      return;
+    }
+    allowRisky = true;
+    if ($("f-allow-risky")) $("f-allow-risky").checked = true;
+  }
+
   const fd = new FormData();
   fd.append("ticket_id", ticket);
   fd.append("ticket_title", $("f-title").value);
@@ -470,6 +525,7 @@ async function saveRequestAndMaybeRun(mode) {
   fd.append("requester_email", $("f-req-email").value);
   fd.append("cc_emails", $("f-cc").value);
   fd.append("email_subject", $("f-subject").value);
+  fd.append("allow_risky_sql", allowRisky ? "true" : "false");
   fd.append("script_name", $("f-script-name").value || "script.sql");
   fd.append("sql_content", sql);
 
@@ -480,16 +536,19 @@ async function saveRequestAndMaybeRun(mode) {
     return;
   }
   renderValidationBox(data);
+  if ($("f-allow-risky")) $("f-allow-risky").checked = allowRisky;
   await loadRequests();
   await loadMetrics();
   $("live-request").value = data.request_path;
   $("gh-request").value = data.request_path;
+  syncLiveRiskCheckbox();
   $("upload-feedback").innerHTML = `<span style="color:#4ade80;">Solicitud guardada en <code>${escapeHtml(data.request_path)}</code></span>`;
 
   if (mode === "dryrun" || mode === "run") {
     switchView("live");
     $("live-dry-run").checked = (mode === "dryrun");
     if ($("sw-dryrun")) $("sw-dryrun").checked = $("live-dry-run").checked;
+    if ($("live-allow-risky")) $("live-allow-risky").checked = allowRisky;
     $("live-run-at").value = "";
     await startLiveExecution();
   }
@@ -536,15 +595,26 @@ function showArtifacts(art) {
 }
 
 async function startLiveExecution() {
+  const reqPath = $("live-request").value;
+  const reqInfo = requestsByPath[reqPath];
+  let allowRisky = Boolean($("live-allow-risky")?.checked);
+  if (reqInfo && reqInfo.errors > 0 && !reqInfo.allow_risky_sql && !allowRisky) {
+    const approved = await askRiskApprovalModal(reqInfo.findings);
+    if (!approved) return;
+    allowRisky = true;
+    if ($("live-allow-risky")) $("live-allow-risky").checked = true;
+  }
+
   if (activeEventSource) { activeEventSource.close(); activeEventSource = null; }
   $("live-artifacts").classList.add("hidden");
   $("live-console").textContent = "Iniciando ejecución...\n";
 
   const payload = {
-    request_path: $("live-request").value,
+    request_path: reqPath,
     profile: $("live-profile").value,
     dry_run: $("live-dry-run").checked,
     run_at: $("live-run-at").value.trim() || null,
+    allow_risky: allowRisky,
   };
   const res = await fetch("/api/jobs/run", {
     method: "POST",

@@ -157,6 +157,12 @@ def cmd_validate(args: argparse.Namespace) -> int:
     else:
         print(f"Resumen: {len(errors)} error(es), {len(warnings)} advertencia(s).")
 
+    if errors and req.allow_risky_sql:
+        print(
+            f"  [APROBADO POR DBA] allow_risky_sql=true — continuando con {len(errors)} alerta(s) de alto riesgo."
+        )
+        return 0
+
     return 1 if errors else 0
 
 

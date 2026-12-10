@@ -239,6 +239,8 @@ def api_list_requests() -> dict[str, Any]:
                         "scheduled_time": spec.scheduled_time or "",
                         "errors": errors,
                         "warnings": warnings,
+                        "allow_risky_sql": spec.allow_risky_sql,
+                        "findings": [asdict(f) for f in findings],
                         "sql_preview": sql_preview,
                     }
                 )

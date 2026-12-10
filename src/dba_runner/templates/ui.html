@@ -350,8 +350,8 @@
 
               <h2>Cargar archivo .sql</h2>
               <div id="dropzone" class="dropzone">
-                <input type="file" id="sql-file-input" accept=".sql" hidden />
-                <p class="drop-title">Arrastra aquí tu archivo <strong>.sql</strong> o haz clic para seleccionarlo</p>
+                <input type="file" id="sql-file-input" accept=".sql,.txt" hidden />
+                <p class="drop-title">Arrastra aquí tu archivo <strong>.sql / .txt</strong> o haz clic para seleccionarlo</p>
                 <p id="selected-file-name" class="drop-sub">Ningún archivo seleccionado (también puedes pegar o editar SQL abajo)</p>
               </div>
 
@@ -474,6 +474,9 @@
               </div>
               <div class="form-group" style="justify-content: flex-end;">
                 <label class="check-pill"><input type="checkbox" id="live-dry-run" /> Dry-Run (simular)</label>
+              </div>
+              <div class="form-group" style="justify-content: flex-end;">
+                <label class="check-pill"><input type="checkbox" id="live-allow-risky" /> Aprobar alertas</label>
               </div>
               <div class="form-group" style="justify-content: flex-end;">
                 <button id="btn-start-live" class="btn btn-primary">Ejecutar Ahora</button>
@@ -620,6 +623,24 @@
           </div>
         </section>
       </main>
+    </div>
+  </div>
+
+  <!-- MODAL CONFIRMACION DBA PARA SCRIPTS CON ALERTAS -->
+  <div id="risk-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="card-header" style="margin-bottom: 10px;">
+        <h2 style="margin:0; color:#fde68a;">Confirmación DBA — Script con alertas de alto riesgo</h2>
+      </div>
+      <p class="hint" style="margin-top:0; line-height:1.5;">
+        Se detectaron sentencias sensibles (por ejemplo <code>UPDATE</code> o <code>DELETE</code> sin <code>WHERE</code>).
+        El backup previo se ejecutará automáticamente antes de correr el script. ¿Confirmas que deseas continuar bajo tu aprobación?
+      </p>
+      <div id="risk-modal-list" class="validation-box" style="max-height: 220px; overflow-y: auto;"></div>
+      <div class="actions-row" style="justify-content: flex-end; margin-top: 16px;">
+        <button id="btn-risk-cancel" class="btn btn-secondary">Cancelar y revisar</button>
+        <button id="btn-risk-approve" class="btn btn-primary">Aprobar y continuar</button>
+      </div>
     </div>
   </div>
 
