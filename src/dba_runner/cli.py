@@ -76,12 +76,20 @@ def load_environments(config_path: Path, profile: str) -> dict[str, TargetEnvCon
 
 
 def load_request(request_path: Path) -> RequestSpec:
-    """Load request.yaml and resolve the SQL script path relative to it."""
+    """Load request.yaml and resolve one or multiple SQL script paths relative to it."""
     raw = yaml.safe_load(request_path.read_text(encoding="utf-8"))
-    script_rel = Path(raw["script"])
-    script_path = (
-        script_rel if script_rel.is_absolute() else (request_path.parent / script_rel).resolve()
-    )
+    raw_scripts = raw.get("scripts")
+    if isinstance(raw_scripts, list) and raw_scripts:
+        rel_list = [Path(str(s)) for s in raw_scripts]
+    elif raw.get("script"):
+        rel_list = [Path(str(raw["script"]))]
+    else:
+        raise ValueError(f"{request_path} no contiene 'script' ni 'scripts'.")
+
+    script_paths = [
+        p if p.is_absolute() else (request_path.parent / p).resolve()
+        for p in rel_list
+    ]
     return RequestSpec(
         ticket_id=str(raw["ticket_id"]),
         ticket_title=str(raw.get("ticket_title", "")),
@@ -93,7 +101,8 @@ def load_request(request_path: Path) -> RequestSpec:
         modification_type=str(raw.get("modification_type", "")),
         database=str(raw.get("database", "")),
         environments=list(raw["environments"]),
-        script_path=script_path,
+        script_path=script_paths[0],
+        script_paths=script_paths,
         scheduled_time=raw.get("scheduled_time"),
         backup_dir=raw.get("backup_dir") or None,
         allow_risky_sql=bool(raw.get("allow_risky_sql", False)),
@@ -142,13 +151,33 @@ def cmd_init_lab(args: argparse.Namespace) -> int:
     return 0
 
 
+def _validate_all_scripts(req: RequestSpec) -> list[Any]:
+    from .models import ValidationFinding
+
+    all_findings: list[ValidationFinding] = []
+    multi = len(req.script_paths) > 1
+    for sp in req.script_paths:
+        for f in validate_sql_file(sp, req.database):
+            msg = f"[{sp.name}] {f.message}" if multi else f.message
+            all_findings.append(
+                ValidationFinding(
+                    severity=f.severity,
+                    rule=f.rule,
+                    line=f.line,
+                    message=msg,
+                )
+            )
+    return all_findings
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     req = load_request(Path(args.request))
-    findings = validate_sql_file(req.script_path, req.database)
+    findings = _validate_all_scripts(req)
     errors = [f for f in findings if f.severity == "ERROR"]
     warnings = [f for f in findings if f.severity == "WARNING"]
 
-    print(f"Ticket: {req.ticket_id} | Script: {req.script_path.name} | Ambientes: {req.environments}")
+    names = ", ".join(p.name for p in req.script_paths)
+    print(f"Ticket: {req.ticket_id} | Scripts ({len(req.script_paths)}): {names} | Ambientes: {req.environments}")
     for f in findings:
         print(f"  [{f.severity}] {f.rule} (línea {f.line}): {f.message}")
 
@@ -179,6 +208,18 @@ def _run_single_environment(
         initial_status = "stopped" if env_cfg.simulate_stopped else "available"
         was_started = initial_status == "stopped" and env_cfg.allow_auto_start
         was_stopped = was_started and env_cfg.restore_stopped_state
+        sim_execs = [
+            ScriptExecResult(
+                script_name=sp.name,
+                success=True,
+                exit_code=0,
+                duration_seconds=0.0,
+                completed_at=now_iso,
+                output_text="[DRY-RUN] El script no se ejecutó.",
+                error_text="",
+            )
+            for sp in req.script_paths
+        ]
         return EnvironmentRunResult(
             env_key=env_cfg.key,
             display_name=env_cfg.display_name,
@@ -197,15 +238,8 @@ def _run_single_environment(
                 details="Simulación dry-run: no se realizó backup real.",
                 timestamp=now_iso,
             ),
-            script_exec=ScriptExecResult(
-                script_name=req.script_path.name,
-                success=True,
-                exit_code=0,
-                duration_seconds=0.0,
-                completed_at=now_iso,
-                output_text="[DRY-RUN] El script no se ejecutó.",
-                error_text="",
-            ),
+            script_exec=sim_execs[-1],
+            script_execs=sim_execs,
             was_stopped=was_stopped,
             final_status="stopped (simulated)" if was_stopped else "available",
             success=True,
@@ -214,7 +248,7 @@ def _run_single_environment(
     initial_status = "unknown"
     was_started = False
     backup_res: Optional[BackupResult] = None
-    exec_res: Optional[ScriptExecResult] = None
+    exec_list: list[ScriptExecResult] = []
     was_stopped = False
     final_status = "unknown"
     error_message: Optional[str] = None
@@ -239,17 +273,26 @@ def _run_single_environment(
             backup_res.duration_seconds,
         )
 
-        logger.info("[%s] Ejecutando script %s...", env_cfg.display_name, req.script_path.name)
-        exec_res = provider.execute_script(req.script_path)
-        if not exec_res.success:
-            raise RuntimeError(
-                f"El script finalizó con exit code {exec_res.exit_code}: {exec_res.error_text}"
+        for idx, sp in enumerate(req.script_paths, start=1):
+            logger.info(
+                "[%s] Ejecutando script %d/%d: %s...",
+                env_cfg.display_name,
+                idx,
+                len(req.script_paths),
+                sp.name,
             )
-        logger.info(
-            "[%s] Script ejecutado correctamente (%.2fs).",
-            env_cfg.display_name,
-            exec_res.duration_seconds,
-        )
+            res_item = provider.execute_script(sp)
+            exec_list.append(res_item)
+            if not res_item.success:
+                raise RuntimeError(
+                    f"El script {sp.name} finalizó con exit code {res_item.exit_code}: {res_item.error_text}"
+                )
+            logger.info(
+                "[%s] Script %s ejecutado correctamente (%.2fs).",
+                env_cfg.display_name,
+                sp.name,
+                res_item.duration_seconds,
+            )
         success = True
     except Exception as exc:
         error_message = str(exc)
@@ -271,7 +314,8 @@ def _run_single_environment(
         initial_status=initial_status,
         was_started=was_started,
         backup=backup_res,
-        script_exec=exec_res,
+        script_exec=exec_list[-1] if exec_list else None,
+        script_execs=exec_list,
         was_stopped=was_stopped,
         final_status=final_status,
         success=success,
@@ -289,7 +333,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             logger.error("Ambiente '%s' no existe en perfil '%s'.", env_key, args.profile)
             return 1
 
-    findings = validate_sql_file(req.script_path, req.database)
+    findings = _validate_all_scripts(req)
     blocking = [f for f in findings if f.severity == "ERROR"]
     if blocking and not (args.allow_risky or req.allow_risky_sql):
         logger.error("Validación SQL bloqueada por %d error(es):", len(blocking))

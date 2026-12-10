@@ -14,7 +14,7 @@ from typing import Any, Optional
 
 from dotenv import load_dotenv
 
-from .cli import load_environments, load_request, resolve_env_for_request
+from .cli import _validate_all_scripts, load_environments, load_request, resolve_env_for_request
 from .models import (
     BackupResult,
     EnvironmentRunResult,
@@ -169,7 +169,15 @@ class LiveRunManager:
             cfg = resolve_env_for_request(envs[env_key], req)
             steps.append(StepState(id=f"{env_key}_start", title=f"Encender / Estado ({cfg.display_name})"))
             steps.append(StepState(id=f"{env_key}_backup", title=f"Backup previo ({cfg.database})"))
-            steps.append(StepState(id=f"{env_key}_script", title=f"Ejecutar {req.script_path.name} ({cfg.display_name})"))
+            total_scripts = len(req.script_paths)
+            for idx, sp in enumerate(req.script_paths):
+                prefix = f"{idx + 1}/{total_scripts}: " if total_scripts > 1 else ""
+                steps.append(
+                    StepState(
+                        id=f"{env_key}_script_{idx}",
+                        title=f"Ejecutar {prefix}{sp.name} ({cfg.display_name})",
+                    )
+                )
             steps.append(StepState(id=f"{env_key}_stop", title=f"Detener RDS ({cfg.display_name})"))
         steps.append(StepState(id="report", title="Generar reporte HTML y borrador .eml"))
 
@@ -212,8 +220,9 @@ class LiveRunManager:
         try:
             # 1. Validate SQL
             self._set_step(job, "validate", "running")
-            self._append_log(job, f"Validando script {req.script_path.name} para ticket {req.ticket_id}...")
-            findings = validate_sql_file(req.script_path, req.database)
+            names_str = ", ".join(p.name for p in req.script_paths)
+            self._append_log(job, f"Validando {len(req.script_paths)} script(s) [{names_str}] para ticket {req.ticket_id}...")
+            findings = _validate_all_scripts(req)
             blocking = [f for f in findings if f.severity == "ERROR"]
             for f in findings:
                 self._append_log(job, f"  [{f.severity}] {f.rule} (línea {f.line}): {f.message}")
@@ -312,9 +321,23 @@ class LiveRunManager:
             self._append_log(job, f"[{env_cfg.display_name}] [DRY-RUN] Backup simulado de {env_cfg.database}")
             self._set_step(job, f"{env_key}_backup", "done", "Simulado 100%")
 
-            self._set_step(job, f"{env_key}_script", "running")
-            self._append_log(job, f"[{env_cfg.display_name}] [DRY-RUN] Script {req.script_path.name} simulado")
-            self._set_step(job, f"{env_key}_script", "done", "Simulado OK")
+            sim_execs: list[ScriptExecResult] = []
+            for idx, sp in enumerate(req.script_paths):
+                sid = f"{env_key}_script_{idx}"
+                self._set_step(job, sid, "running")
+                self._append_log(job, f"[{env_cfg.display_name}] [DRY-RUN] Script {sp.name} simulado")
+                self._set_step(job, sid, "done", "Simulado OK")
+                sim_execs.append(
+                    ScriptExecResult(
+                        script_name=sp.name,
+                        success=True,
+                        exit_code=0,
+                        duration_seconds=0.0,
+                        completed_at=now_iso,
+                        output_text="[DRY-RUN] El script no se ejecutó.",
+                        error_text="",
+                    )
+                )
 
             was_stopped = was_started and env_cfg.restore_stopped_state
             self._set_step(job, f"{env_key}_stop", "running")
@@ -344,15 +367,8 @@ class LiveRunManager:
                     details="Simulación dry-run: no se realizó backup real.",
                     timestamp=now_iso,
                 ),
-                script_exec=ScriptExecResult(
-                    script_name=req.script_path.name,
-                    success=True,
-                    exit_code=0,
-                    duration_seconds=0.0,
-                    completed_at=now_iso,
-                    output_text="[DRY-RUN] El script no se ejecutó.",
-                    error_text="",
-                ),
+                script_exec=sim_execs[-1],
+                script_execs=sim_execs,
                 was_stopped=was_stopped,
                 final_status=final_status,
                 success=True,
@@ -362,7 +378,7 @@ class LiveRunManager:
         initial_status = "unknown"
         was_started = False
         backup_res: Optional[BackupResult] = None
-        exec_res: Optional[ScriptExecResult] = None
+        exec_list: list[ScriptExecResult] = []
         was_stopped = False
         final_status = "unknown"
         error_message: Optional[str] = None
@@ -388,29 +404,33 @@ class LiveRunManager:
             )
             self._set_step(job, f"{env_key}_backup", "done", f"{backup_res.backup_location} ({backup_res.duration_seconds}s)")
 
-            self._set_step(job, f"{env_key}_script", "running")
-            self._append_log(job, f"[{env_cfg.display_name}] Ejecutando {req.script_path.name}...")
-            exec_res = provider.execute_script(req.script_path)
-            if exec_res.output_text:
-                for ln in exec_res.output_text.splitlines():
-                    self._append_log(job, f"  SQL> {ln}")
-            if not exec_res.success:
-                self._set_step(job, f"{env_key}_script", "failed", f"exit={exec_res.exit_code}")
-                raise RuntimeError(f"Script falló (exit={exec_res.exit_code}): {exec_res.error_text}")
-            self._append_log(job, f"[{env_cfg.display_name}] Script completado en {exec_res.duration_seconds}s.")
-            self._set_step(job, f"{env_key}_script", "done", f"OK ({exec_res.duration_seconds}s)")
+            total_scripts = len(req.script_paths)
+            for idx, sp in enumerate(req.script_paths):
+                sid = f"{env_key}_script_{idx}"
+                self._set_step(job, sid, "running")
+                self._append_log(job, f"[{env_cfg.display_name}] Ejecutando {idx + 1}/{total_scripts}: {sp.name}...")
+                res_item = provider.execute_script(sp)
+                exec_list.append(res_item)
+                if res_item.output_text:
+                    for ln in res_item.output_text.splitlines():
+                        self._append_log(job, f"  SQL> {ln}")
+                if not res_item.success:
+                    self._set_step(job, sid, "failed", f"exit={res_item.exit_code}")
+                    raise RuntimeError(f"Script {sp.name} falló (exit={res_item.exit_code}): {res_item.error_text}")
+                self._append_log(job, f"[{env_cfg.display_name}] {sp.name} completado en {res_item.duration_seconds}s.")
+                self._set_step(job, sid, "done", f"OK ({res_item.duration_seconds}s)")
             success = True
 
         except Exception as exc:
             error_message = str(exc)
             self._append_log(job, f"[{env_cfg.display_name}] ERROR: {error_message}")
-            # Mark whichever active step wasn't finished
             with self._lock:
-                for sid in (f"{env_key}_start", f"{env_key}_backup", f"{env_key}_script"):
-                    for s in job.steps:
-                        if s.id == sid and s.status == "running":
-                            s.status = "failed"
-                            s.detail = error_message[:80]
+                for s in job.steps:
+                    if s.id.startswith(f"{env_key}_") and s.status == "running":
+                        s.status = "failed"
+                        s.detail = error_message[:80]
+                    elif s.id.startswith(f"{env_key}_script_") and s.status == "pending":
+                        s.status = "skipped"
         finally:
             self._set_step(job, f"{env_key}_stop", "running")
             try:
@@ -433,7 +453,8 @@ class LiveRunManager:
             initial_status=initial_status,
             was_started=was_started,
             backup=backup_res,
-            script_exec=exec_res,
+            script_exec=exec_list[-1] if exec_list else None,
+            script_execs=exec_list,
             was_stopped=was_stopped,
             final_status=final_status,
             success=success,

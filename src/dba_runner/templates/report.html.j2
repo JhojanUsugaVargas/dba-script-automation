@@ -39,7 +39,7 @@
       <div><strong>Perfil:</strong> {{ report.profile }}</div>
       <div><strong>Cuenta:</strong> {{ report.request.account }}</div>
       <div><strong>Caso Cliente:</strong> {{ report.request.ticket_id }} — {{ report.request.ticket_title }}</div>
-      <div><strong>Script:</strong> {{ report.request.script_path.name }}</div>
+      <div><strong>Scripts:</strong> {{ report.request.script_paths | map(attribute='name') | join(', ') }}</div>
       <div><strong>Tipo modificación:</strong> {{ report.request.modification_type }}</div>
       <div><strong>Inicio:</strong> {{ report.started_at }}</div>
       <div><strong>Fin:</strong> {{ report.finished_at }}</div>
@@ -103,16 +103,17 @@
           </table>
         {% endif %}
 
-        {% if env.script_exec %}
+        {% set exec_items = env.script_execs if env.script_execs else ([env.script_exec] if env.script_exec else []) %}
+        {% for se in exec_items %}
           <p style="font-size:13px; margin-top:14px; margin-bottom:4px;">
-            <strong>Ejecución de {{ env.script_exec.script_name }}</strong>
-            (Exit code: {{ env.script_exec.exit_code }}, Duración: {{ env.script_exec.duration_seconds }}s, Fin: {{ env.script_exec.completed_at }}):
+            <strong>Ejecución de {{ se.script_name }}</strong>
+            (Exit code: {{ se.exit_code }}, Duración: {{ se.duration_seconds }}s, Fin: {{ se.completed_at }}):
           </p>
-          <pre>{{ env.script_exec.output_text or "(sin salida estándar)" }}{% if env.script_exec.error_text %}
+          <pre>{{ se.output_text or "(sin salida estándar)" }}{% if se.error_text %}
 
 [STDERR]
-{{ env.script_exec.error_text }}{% endif %}</pre>
-        {% endif %}
+{{ se.error_text }}{% endif %}</pre>
+        {% endfor %}
 
         {% if env.error_message %}
           <p style="color:#991b1b; font-size:13px;"><strong>Error:</strong> {{ env.error_message }}</p>

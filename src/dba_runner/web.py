@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .cli import load_environments, load_request
+from .cli import _validate_all_scripts, load_environments, load_request
 from .email_parser import parse_request_email
 from .github_client import GitHubActionsClient
 from .live_runner import live_manager
@@ -168,45 +168,91 @@ def api_parse_email(body: ParseEmailBody) -> dict[str, Any]:
     return parse_request_email(body.raw_text)
 
 
+def _sanitize_script_filename(raw_name: str, fallback: str = "script.sql") -> str:
+    base = Path(raw_name).name
+    safe = _sanitize_segment(base, fallback=fallback)
+    low = safe.lower()
+    if not (low.endswith(".sql") or low.endswith(".txt")):
+        safe = f"{safe}.sql"
+    return safe
+
+
+def _validate_script_items(items: list[tuple[str, str]], target_database: str) -> dict[str, Any]:
+    all_findings: list[dict[str, Any]] = []
+    per_file: list[dict[str, Any]] = []
+    multi = len(items) > 1
+
+    for name, content in items:
+        tmp_path: Optional[Path] = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", suffix=".sql", encoding="utf-8", delete=False
+            ) as tmp:
+                tmp.write(content)
+                tmp_path = Path(tmp.name)
+            findings = validate_sql_file(tmp_path, target_database)
+        finally:
+            if tmp_path and tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+
+        f_errs = sum(1 for f in findings if f.severity == "ERROR")
+        f_warns = sum(1 for f in findings if f.severity == "WARNING")
+        per_file.append({"name": name, "errors": f_errs, "warnings": f_warns})
+
+        for f in findings:
+            msg = f"[{name}] {f.message}" if multi else f.message
+            all_findings.append(
+                {
+                    "severity": f.severity,
+                    "rule": f.rule,
+                    "line": f.line,
+                    "message": msg,
+                    "script_name": name,
+                }
+            )
+
+    errors = sum(1 for f in all_findings if f["severity"] == "ERROR")
+    warnings = sum(1 for f in all_findings if f["severity"] == "WARNING")
+    return {
+        "filename": items[0][0] if items else "script.sql",
+        "filenames": [n for n, _ in items],
+        "ok": errors == 0,
+        "errors": errors,
+        "warnings": warnings,
+        "findings": all_findings,
+        "per_file": per_file,
+        "preview": items[0][1] if items else "",
+    }
+
+
 @app.post("/api/validate-sql")
 async def api_validate_sql(
     target_database: str = Form("DbFondos"),
+    scripts_json: Optional[str] = Form(None),
     sql_content: Optional[str] = Form(None),
     sql_file: Optional[UploadFile] = File(None),
 ) -> dict[str, Any]:
-    content = ""
-    filename = "script.sql"
-    if sql_file is not None:
+    items: list[tuple[str, str]] = []
+    if scripts_json:
+        try:
+            parsed = json.loads(scripts_json)
+            if not isinstance(parsed, list) or not parsed:
+                raise ValueError("scripts_json debe ser una lista no vacía.")
+            for idx, entry in enumerate(parsed):
+                name = str(entry.get("name") or f"script_{idx + 1}.sql")
+                content = str(entry.get("content") or "")
+                items.append((name, content))
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"scripts_json inválido: {exc}") from exc
+    elif sql_file is not None:
         raw_bytes = await sql_file.read()
-        content = raw_bytes.decode("utf-8-sig", errors="replace")
-        filename = sql_file.filename or filename
+        items.append((sql_file.filename or "script.sql", raw_bytes.decode("utf-8-sig", errors="replace")))
     elif sql_content is not None:
-        content = sql_content
+        items.append(("script.sql", sql_content))
     else:
-        raise HTTPException(status_code=400, detail="Debes adjuntar un archivo .sql o contenido SQL.")
+        raise HTTPException(status_code=400, detail="Debes adjuntar al menos un archivo .sql o contenido SQL.")
 
-    tmp_path: Optional[Path] = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".sql", encoding="utf-8", delete=False
-        ) as tmp:
-            tmp.write(content)
-            tmp_path = Path(tmp.name)
-        findings = validate_sql_file(tmp_path, target_database)
-    finally:
-        if tmp_path and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
-
-    errors = [f for f in findings if f.severity == "ERROR"]
-    warnings = [f for f in findings if f.severity == "WARNING"]
-    return {
-        "filename": filename,
-        "ok": len(errors) == 0,
-        "errors": len(errors),
-        "warnings": len(warnings),
-        "findings": [asdict(f) for f in findings],
-        "preview": content,
-    }
+    return _validate_script_items(items, target_database)
 
 
 @app.get("/api/requests")
@@ -217,7 +263,7 @@ def api_list_requests() -> dict[str, Any]:
         for req_file in sorted(req_root.glob("*/request.yaml")):
             try:
                 spec = load_request(req_file)
-                findings = validate_sql_file(spec.script_path, spec.database)
+                findings = _validate_all_scripts(spec)
                 errors = sum(1 for f in findings if f.severity == "ERROR")
                 warnings = sum(1 for f in findings if f.severity == "WARNING")
                 sql_preview = (
@@ -226,6 +272,7 @@ def api_list_requests() -> dict[str, Any]:
                     else ""
                 )
                 rel = req_file.relative_to(PROJECT_ROOT).as_posix()
+                script_names = [p.name for p in spec.script_paths]
                 items.append(
                     {
                         "request_path": rel,
@@ -236,6 +283,8 @@ def api_list_requests() -> dict[str, Any]:
                         "database": spec.database,
                         "environments": spec.environments,
                         "script_name": spec.script_path.name,
+                        "script_names": script_names,
+                        "script_count": len(script_names),
                         "scheduled_time": spec.scheduled_time or "",
                         "errors": errors,
                         "warnings": warnings,
@@ -271,37 +320,57 @@ async def api_upload_request(
     cc_emails: str = Form(""),
     email_subject: str = Form(""),
     allow_risky_sql: bool = Form(False),
+    scripts_json: Optional[str] = Form(None),
     script_name: str = Form("script.sql"),
     sql_content: Optional[str] = Form(None),
     sql_file: Optional[UploadFile] = File(None),
+    sql_files: Optional[list[UploadFile]] = File(None),
 ) -> dict[str, Any]:
     if ".." in ticket_id or "/" in ticket_id or "\\" in ticket_id:
         raise HTTPException(status_code=400, detail="ticket_id contiene caracteres no permitidos.")
 
     safe_ticket = _sanitize_segment(ticket_id, fallback="REQ")
-    folder_name = safe_ticket if safe_ticket.startswith("req-") else safe_ticket
-    req_dir = PROJECT_ROOT / "requests" / folder_name
+    req_dir = PROJECT_ROOT / "requests" / safe_ticket
     req_dir.mkdir(parents=True, exist_ok=True)
 
-    if sql_file is not None and sql_file.filename:
+    raw_items: list[tuple[str, str]] = []
+    if scripts_json:
+        try:
+            parsed = json.loads(scripts_json)
+            if not isinstance(parsed, list) or not parsed:
+                raise ValueError("scripts_json vacío.")
+            for idx, entry in enumerate(parsed):
+                name = str(entry.get("name") or f"script_{idx + 1}.sql")
+                content = str(entry.get("content") or "")
+                if content.strip():
+                    raw_items.append((name, content))
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"scripts_json inválido: {exc}") from exc
+    elif sql_files:
+        for uf in sql_files:
+            if uf.filename:
+                raw_bytes = await uf.read()
+                raw_items.append((uf.filename, raw_bytes.decode("utf-8-sig", errors="replace")))
+    elif sql_file is not None and sql_file.filename:
         raw_bytes = await sql_file.read()
-        content = raw_bytes.decode("utf-8-sig", errors="replace")
-        raw_script_name = Path(sql_file.filename).name
+        raw_items.append((sql_file.filename, raw_bytes.decode("utf-8-sig", errors="replace")))
     elif sql_content is not None and sql_content.strip():
-        content = sql_content
-        raw_script_name = Path(script_name).name
-    else:
-        raise HTTPException(status_code=400, detail="Debes seleccionar un archivo .sql o pegar el script SQL.")
+        raw_items.append((script_name, sql_content))
 
-    if ".." in raw_script_name or not raw_script_name.lower().endswith(".sql"):
-        safe_script = _sanitize_segment(raw_script_name, fallback="script")
-        if not safe_script.lower().endswith(".sql"):
-            safe_script = f"{safe_script}.sql"
-    else:
-        safe_script = _sanitize_segment(raw_script_name, fallback="script.sql")
+    if not raw_items:
+        raise HTTPException(status_code=400, detail="Debes adjuntar al menos un archivo .sql/.txt o pegar contenido SQL.")
 
-    script_path = req_dir / safe_script
-    script_path.write_text(content, encoding="utf-8")
+    saved_names: list[str] = []
+    used_names: set[str] = set()
+    for idx, (raw_name, content) in enumerate(raw_items):
+        candidate = _sanitize_script_filename(raw_name, fallback=f"script_{idx + 1}.sql")
+        if candidate in used_names:
+            stem = Path(candidate).stem
+            suffix = Path(candidate).suffix
+            candidate = f"{stem}_{idx + 1}{suffix}"
+        used_names.add(candidate)
+        (req_dir / candidate).write_text(content, encoding="utf-8")
+        saved_names.append(candidate)
 
     env_list = [e.strip().lower() for e in environments.split(",") if e.strip()]
     if not env_list:
@@ -320,7 +389,8 @@ async def api_upload_request(
         "modification_type": modification_type.strip(),
         "database": database.strip(),
         "environments": env_list,
-        "script": safe_script,
+        "script": saved_names[0],
+        "scripts": saved_names,
         "scheduled_time": scheduled_time.strip() or None,
         "backup_dir": backup_dir.strip() or None,
         "allow_risky_sql": bool(allow_risky_sql),
@@ -333,14 +403,16 @@ async def api_upload_request(
         encoding="utf-8",
     )
 
-    findings = validate_sql_file(script_path, database)
+    spec = load_request(req_yaml_path)
+    findings = _validate_all_scripts(spec)
     errors = sum(1 for f in findings if f.severity == "ERROR")
     warnings = sum(1 for f in findings if f.severity == "WARNING")
 
     return {
         "ok": True,
         "request_path": req_yaml_path.relative_to(PROJECT_ROOT).as_posix(),
-        "script_name": safe_script,
+        "script_name": saved_names[0],
+        "script_names": saved_names,
         "errors": errors,
         "warnings": warnings,
         "findings": [asdict(f) for f in findings],
@@ -566,7 +638,7 @@ def api_metrics() -> dict[str, Any]:
             total_requests += 1
             try:
                 spec = load_request(req_file)
-                findings = validate_sql_file(spec.script_path, spec.database)
+                findings = _validate_all_scripts(spec)
                 if not any(f.severity == "ERROR" for f in findings):
                     valid_requests += 1
             except Exception:
@@ -625,8 +697,8 @@ def api_metrics() -> dict[str, Any]:
                     elif env_key == "uat":
                         uat_tasks += 1
 
-                se = er.get("script_exec")
-                if se:
+                exec_items = er.get("script_execs") or ([er["script_exec"]] if er.get("script_exec") else [])
+                for se in exec_items:
                     total_scripts += 1
                     dur_s = float(se.get("duration_seconds") or 0.0)
                     script_durations.append(dur_s)

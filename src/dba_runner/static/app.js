@@ -6,6 +6,8 @@ let ghRawLogText = "";
 let ghTimer = null;
 let cachedRuns = [];
 let requestsByPath = {};
+let loadedScripts = []; // [{ name, content }]
+let activeScriptIdx = -1;
 
 function $(id) { return document.getElementById(id); }
 
@@ -347,7 +349,10 @@ async function loadRequests() {
       if (r.errors > 0) {
         errTag = r.allow_risky_sql ? " [APROBADO DBA]" : ` [ALERTA: ${r.errors}]`;
       }
-      opt.textContent = `${r.ticket_id} — ${r.script_name || r.folder}${errTag}`;
+      const label = (r.script_count || 1) > 1
+        ? `${r.script_count} archivos (${(r.script_names || []).join(", ")})`
+        : (r.script_name || r.folder);
+      opt.textContent = `${r.ticket_id} — ${label}${errTag}`;
       sel.appendChild(opt);
     }
     if (prev) sel.value = prev;
@@ -408,7 +413,7 @@ $("btn-parse-email").addEventListener("click", async () => {
   $("parse-status").textContent = "Campos extraídos ✓";
 });
 
-// --- Drag & Drop SQL ---
+// --- Drag & Drop Multi-File SQL ---
 const dropzone = $("dropzone");
 const fileInput = $("sql-file-input");
 
@@ -418,26 +423,158 @@ dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover
 dropzone.addEventListener("drop", (e) => {
   e.preventDefault();
   dropzone.classList.remove("dragover");
-  if (e.dataTransfer.files.length) handleSqlFile(e.dataTransfer.files[0]);
+  if (e.dataTransfer.files.length) handleSqlFiles(e.dataTransfer.files);
 });
 fileInput.addEventListener("change", () => {
-  if (fileInput.files.length) handleSqlFile(fileInput.files[0]);
+  if (fileInput.files.length) handleSqlFiles(fileInput.files);
+  fileInput.value = "";
 });
 
-async function handleSqlFile(file) {
-  $("selected-file-name").textContent = `Archivo: ${file.name} (${file.size} bytes)`;
-  $("f-script-name").value = file.name;
-  const text = await file.text();
-  $("sql-editor").value = text.replace(/^\uFEFF/, "");
+function renderScriptQueue() {
+  const listEl = $("script-list");
+  $("script-count-badge").textContent = String(loadedScripts.length);
+  if (!loadedScripts.length) {
+    listEl.classList.add("hidden");
+    listEl.innerHTML = "";
+    $("selected-file-name").textContent = "Ningún archivo cargado (también puedes agregar o pegar SQL abajo)";
+    $("active-script-label").textContent = "nuevo";
+    return;
+  }
+
+  listEl.classList.remove("hidden");
+  $("selected-file-name").textContent = `${loadedScripts.length} archivo(s) listos en orden de ejecución`;
+  if (activeScriptIdx < 0 || activeScriptIdx >= loadedScripts.length) {
+    activeScriptIdx = 0;
+  }
+  const active = loadedScripts[activeScriptIdx];
+  $("active-script-label").textContent = active.name;
+  $("f-script-name").value = active.name;
+  $("sql-editor").value = active.content;
+
+  listEl.innerHTML = loadedScripts.map((item, idx) => `
+    <div class="script-item ${idx === activeScriptIdx ? "active" : ""}" data-idx="${idx}">
+      <div class="script-item-left">
+        <span class="script-order">${idx + 1}</span>
+        <span class="script-name">${escapeHtml(item.name)}</span>
+        <span class="hint">(${item.content.length} chars)</span>
+      </div>
+      <div class="script-item-actions" onclick="event.stopPropagation()">
+        <button type="button" class="mini-icon-btn btn-up" data-idx="${idx}" title="Subir">↑</button>
+        <button type="button" class="mini-icon-btn btn-down" data-idx="${idx}" title="Bajar">↓</button>
+        <button type="button" class="mini-icon-btn danger btn-del" data-idx="${idx}" title="Quitar">×</button>
+      </div>
+    </div>
+  `).join("");
+
+  listEl.querySelectorAll(".script-item").forEach((row) => {
+    row.addEventListener("click", () => {
+      activeScriptIdx = Number(row.dataset.idx);
+      renderScriptQueue();
+    });
+  });
+  listEl.querySelectorAll(".btn-up").forEach((b) => {
+    b.addEventListener("click", () => {
+      const i = Number(b.dataset.idx);
+      if (i > 0) {
+        [loadedScripts[i - 1], loadedScripts[i]] = [loadedScripts[i], loadedScripts[i - 1]];
+        activeScriptIdx = i - 1;
+        renderScriptQueue();
+      }
+    });
+  });
+  listEl.querySelectorAll(".btn-down").forEach((b) => {
+    b.addEventListener("click", () => {
+      const i = Number(b.dataset.idx);
+      if (i < loadedScripts.length - 1) {
+        [loadedScripts[i + 1], loadedScripts[i]] = [loadedScripts[i], loadedScripts[i + 1]];
+        activeScriptIdx = i + 1;
+        renderScriptQueue();
+      }
+    });
+  });
+  listEl.querySelectorAll(".btn-del").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const i = Number(b.dataset.idx);
+      loadedScripts.splice(i, 1);
+      if (!loadedScripts.length) {
+        activeScriptIdx = -1;
+        $("sql-editor").value = "";
+        $("validation-box").classList.add("hidden");
+      } else {
+        activeScriptIdx = Math.min(i, loadedScripts.length - 1);
+      }
+      renderScriptQueue();
+      if (loadedScripts.length) await validateCurrentSql();
+    });
+  });
+}
+
+$("sql-editor").addEventListener("input", () => {
+  if (activeScriptIdx >= 0 && loadedScripts[activeScriptIdx]) {
+    loadedScripts[activeScriptIdx].content = $("sql-editor").value;
+  }
+});
+
+$("f-script-name").addEventListener("input", () => {
+  if (activeScriptIdx >= 0 && loadedScripts[activeScriptIdx]) {
+    loadedScripts[activeScriptIdx].name = $("f-script-name").value.trim() || loadedScripts[activeScriptIdx].name;
+    $("active-script-label").textContent = loadedScripts[activeScriptIdx].name;
+  }
+});
+
+$("btn-add-script").addEventListener("click", () => {
+  const idx = loadedScripts.length + 1;
+  loadedScripts.push({ name: `script_${idx}.sql`, content: "-- Nuevo script SQL\n" });
+  activeScriptIdx = loadedScripts.length - 1;
+  renderScriptQueue();
+  $("sql-editor").focus();
+});
+
+$("btn-clear-scripts").addEventListener("click", () => {
+  loadedScripts = [];
+  activeScriptIdx = -1;
+  $("sql-editor").value = "";
+  $("validation-box").classList.add("hidden");
+  renderScriptQueue();
+});
+
+async function handleSqlFiles(fileList) {
+  const files = Array.from(fileList);
+  for (const file of files) {
+    const raw = await file.text();
+    const content = raw.replace(/^\uFEFF/, "");
+    const existingIdx = loadedScripts.findIndex((s) => s.name === file.name);
+    if (existingIdx >= 0) {
+      loadedScripts[existingIdx].content = content;
+      activeScriptIdx = existingIdx;
+    } else {
+      loadedScripts.push({ name: file.name, content });
+      activeScriptIdx = loadedScripts.length - 1;
+    }
+  }
+  renderScriptQueue();
   await validateCurrentSql();
 }
 
-async function validateCurrentSql() {
+function getCurrentScriptsPayload() {
+  if (loadedScripts.length > 0) {
+    if (activeScriptIdx >= 0 && loadedScripts[activeScriptIdx]) {
+      loadedScripts[activeScriptIdx].content = $("sql-editor").value;
+    }
+    return loadedScripts.filter((s) => s.content.trim());
+  }
   const sql = $("sql-editor").value;
-  if (!sql.trim()) return { ok: false, errors: 1 };
+  if (!sql.trim()) return [];
+  const name = ($("f-script-name").value || "script.sql").trim();
+  return [{ name, content: sql }];
+}
+
+async function validateCurrentSql() {
+  const scripts = getCurrentScriptsPayload();
+  if (!scripts.length) return { ok: false, errors: 1, findings: [] };
   const fd = new FormData();
   fd.append("target_database", $("f-database").value || "DbFondos");
-  fd.append("sql_content", sql);
+  fd.append("scripts_json", JSON.stringify(scripts));
   const res = await fetch("/api/validate-sql", { method: "POST", body: fd });
   const data = await res.json();
   renderValidationBox(data);
@@ -490,9 +627,9 @@ $("btn-validate-only").addEventListener("click", validateCurrentSql);
 
 async function saveRequestAndMaybeRun(mode) {
   const ticket = $("f-ticket").value.trim();
-  const sql = $("sql-editor").value;
+  const scripts = getCurrentScriptsPayload();
   if (!ticket) { $("upload-feedback").textContent = "Ingresa un Ticket / Caso."; return; }
-  if (!sql.trim()) { $("upload-feedback").textContent = "Carga o pega un script SQL."; return; }
+  if (!scripts.length) { $("upload-feedback").textContent = "Carga o pega al menos un script SQL."; return; }
 
   const envs = [];
   if ($("env-prd").checked) envs.push("prd");
@@ -505,7 +642,7 @@ async function saveRequestAndMaybeRun(mode) {
   if (valData.errors > 0 && !allowRisky) {
     const approved = await askRiskApprovalModal(valData.findings);
     if (!approved) {
-      $("upload-feedback").innerHTML = `<span style="color:#fde68a;">Operación cancelada para revisar el script.</span>`;
+      $("upload-feedback").innerHTML = `<span style="color:#fde68a;">Operación cancelada para revisar los scripts.</span>`;
       return;
     }
     allowRisky = true;
@@ -526,8 +663,7 @@ async function saveRequestAndMaybeRun(mode) {
   fd.append("cc_emails", $("f-cc").value);
   fd.append("email_subject", $("f-subject").value);
   fd.append("allow_risky_sql", allowRisky ? "true" : "false");
-  fd.append("script_name", $("f-script-name").value || "script.sql");
-  fd.append("sql_content", sql);
+  fd.append("scripts_json", JSON.stringify(scripts));
 
   const res = await fetch("/api/requests/upload", { method: "POST", body: fd });
   const data = await res.json();

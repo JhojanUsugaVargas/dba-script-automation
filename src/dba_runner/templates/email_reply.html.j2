@@ -39,14 +39,15 @@
       </table>
     {% endif %}
 
-    {% if env.script_exec %}
-      <p>Se ejecuta el script compartido (<code>{{ env.script_exec.script_name }}</code>) en <strong>{{ env.display_name }}</strong>:</p>
-      <pre style="background-color: #f8fafc; border: 1px solid #cbd5e1; padding: 10px; font-family: Consolas, monospace; font-size: 12px; white-space: pre-wrap;">{{ env.script_exec.output_text or "(sin mensajes)" }}{% if env.script_exec.error_text %}
+    {% set exec_items = env.script_execs if env.script_execs else ([env.script_exec] if env.script_exec else []) %}
+    {% for se in exec_items %}
+      <p>Se ejecuta el script compartido (<code>{{ se.script_name }}</code>) en <strong>{{ env.display_name }}</strong>:</p>
+      <pre style="background-color: #f8fafc; border: 1px solid #cbd5e1; padding: 10px; font-family: Consolas, monospace; font-size: 12px; white-space: pre-wrap;">{{ se.output_text or "(sin mensajes)" }}{% if se.error_text %}
 
-{{ env.script_exec.error_text }}{% endif %}
+{{ se.error_text }}{% endif %}
 
-Completion time: {{ env.script_exec.completed_at }} (Duration: {{ env.script_exec.duration_seconds }}s, Exit code: {{ env.script_exec.exit_code }})</pre>
-    {% endif %}
+Completion time: {{ se.completed_at }} (Duration: {{ se.duration_seconds }}s, Exit code: {{ se.exit_code }})</pre>
+    {% endfor %}
 
     {% if env.was_stopped %}
       <p>Se detiene nuevamente la RDS en el entorno <strong>{{ env.display_name }}</strong> (<code>{{ env.rds_identifier }}</code> — Estado: <strong>{{ env.final_status }}</strong>).</p>

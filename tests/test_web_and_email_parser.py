@@ -214,3 +214,94 @@ def test_dba_approval_for_risky_sql(tmp_path: Path, monkeypatch) -> None:
     saved["allow_risky_sql"] = False
     req_file.write_text(yaml.safe_dump(saved), encoding="utf-8")
     assert cmd_validate(argparse.Namespace(request=str(req_file))) == 1
+
+
+def test_multi_file_upload_validate_and_reports(tmp_path: Path, monkeypatch) -> None:
+    import json
+    from dba_runner.cli import load_request
+    from dba_runner.models import (
+        BackupResult,
+        EnvironmentRunResult,
+        ExecutionReport,
+        ScriptExecResult,
+    )
+    from dba_runner.reporter import write_execution_artifacts
+
+    monkeypatch.setattr(web, "PROJECT_ROOT", tmp_path)
+    (tmp_path / "requests").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "runs").mkdir(parents=True, exist_ok=True)
+
+    scripts = [
+        {"name": "01_seguro.sql", "content": "BEGIN TRAN; UPDATE dbo.T SET A=1 WHERE Id=1; COMMIT;"},
+        {"name": "02_riesgo.txt", "content": "UPDATE dbo.T SET Version = 2;"},
+    ]
+    client = TestClient(web.app)
+
+    val_resp = client.post(
+        "/api/validate-sql",
+        data={"target_database": "DbFondos", "scripts_json": json.dumps(scripts)},
+    )
+    assert val_resp.status_code == 200
+    vbody = val_resp.json()
+    assert vbody["errors"] == 1
+    assert vbody["filenames"] == ["01_seguro.sql", "02_riesgo.txt"]
+
+    up_resp = client.post(
+        "/api/requests/upload",
+        data={
+            "ticket_id": "MULTI-744",
+            "database": "DbFondos",
+            "environments": "prd",
+            "allow_risky_sql": "true",
+            "scripts_json": json.dumps(scripts),
+        },
+    )
+    assert up_resp.status_code == 200
+    ubody = up_resp.json()
+    assert ubody["script_names"] == ["01_seguro.sql", "02_riesgo.txt"]
+
+    spec = load_request(tmp_path / "requests" / "MULTI-744" / "request.yaml")
+    assert [p.name for p in spec.script_paths] == ["01_seguro.sql", "02_riesgo.txt"]
+
+    report = ExecutionReport(
+        run_id="20261210_150000_multi1",
+        profile="local_lab",
+        dry_run=True,
+        started_at="2026-12-10T15:00:00-05:00",
+        finished_at="2026-12-10T15:00:05-05:00",
+        overall_success=True,
+        request=spec,
+        validation_findings=[],
+        env_results=[
+            EnvironmentRunResult(
+                env_key="prd",
+                display_name="Producción",
+                rds_identifier="db-prd",
+                database_name="DbFondos",
+                initial_status="available",
+                was_started=False,
+                backup=BackupResult(
+                    task_id="10",
+                    task_type="BACKUP_DB",
+                    database_name="DbFondos",
+                    percent_complete=100,
+                    duration_seconds=1.0,
+                    lifecycle="SUCCESS",
+                    backup_location="C:\\SQL Server\\Backup\\demo.bak",
+                    details="OK",
+                    timestamp="2026-12-10T15:00:01-05:00",
+                ),
+                script_execs=[
+                    ScriptExecResult("01_seguro.sql", True, 0, 0.2, "2026-12-10T15:00:02", "OK 1", ""),
+                    ScriptExecResult("02_riesgo.txt", True, 0, 0.3, "2026-12-10T15:00:03", "OK 2", ""),
+                ],
+                was_stopped=False,
+                final_status="available",
+                success=True,
+            )
+        ],
+    )
+    arts = write_execution_artifacts(report, tmp_path / "runs" / "20261210_150000_multi1")
+    html_txt = arts["report_html"].read_text(encoding="utf-8")
+    assert "01_seguro.sql" in html_txt
+    assert "02_riesgo.txt" in html_txt

@@ -348,16 +348,25 @@
 
               <hr class="divider" />
 
-              <h2>Cargar archivo .sql</h2>
+              <h2>Cargar archivos (.sql / .txt)</h2>
               <div id="dropzone" class="dropzone">
-                <input type="file" id="sql-file-input" accept=".sql,.txt" hidden />
-                <p class="drop-title">Arrastra aquí tu archivo <strong>.sql / .txt</strong> o haz clic para seleccionarlo</p>
-                <p id="selected-file-name" class="drop-sub">Ningún archivo seleccionado (también puedes pegar o editar SQL abajo)</p>
+                <input type="file" id="sql-file-input" accept=".sql,.txt" multiple hidden />
+                <p class="drop-title">Arrastra aquí <strong>uno o varios archivos .sql / .txt</strong> o haz clic para seleccionarlos</p>
+                <p id="selected-file-name" class="drop-sub">Ningún archivo cargado (también puedes agregar o pegar SQL abajo)</p>
               </div>
 
+              <div class="queue-header">
+                <span class="hint">Orden de ejecución (<strong id="script-count-badge">0</strong> archivo(s)):</span>
+                <div class="actions-row">
+                  <button type="button" id="btn-add-script" class="btn-ghost-sm">+ Agregar script</button>
+                  <button type="button" id="btn-clear-scripts" class="btn-ghost-sm">Limpiar</button>
+                </div>
+              </div>
+              <div id="script-list" class="script-queue hidden"></div>
+
               <div class="form-group" style="margin-top: 14px;">
-                <label for="sql-editor">Vista previa / contenido del script SQL</label>
-                <textarea id="sql-editor" rows="10" class="code-input" placeholder="-- Pega o carga un script .sql aquí..."></textarea>
+                <label for="sql-editor">Vista previa / contenido del script (<span id="active-script-label">nuevo</span>)</label>
+                <textarea id="sql-editor" rows="10" class="code-input" placeholder="-- Pega o carga uno o varios scripts .sql / .txt aquí..."></textarea>
               </div>
 
               <div id="validation-box" class="validation-box hidden"></div>

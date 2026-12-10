@@ -44,10 +44,15 @@ class RequestSpec:
     database: str
     environments: list[str]
     script_path: Path
+    script_paths: list[Path] = field(default_factory=list)
     scheduled_time: Optional[str] = None
     backup_dir: Optional[str] = None
     allow_risky_sql: bool = False
     email_subject: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.script_paths and self.script_path:
+            self.script_paths = [self.script_path]
 
 
 @dataclass
@@ -92,6 +97,7 @@ class EnvironmentRunResult:
     was_started: bool
     backup: Optional[BackupResult] = None
     script_exec: Optional[ScriptExecResult] = None
+    script_execs: list[ScriptExecResult] = field(default_factory=list)
     was_stopped: bool = False
     final_status: str = ""
     success: bool = False
@@ -114,4 +120,5 @@ class ExecutionReport:
         """Convert report to a JSON-serializable dictionary."""
         data = asdict(self)
         data["request"]["script_path"] = str(self.request.script_path)
+        data["request"]["script_paths"] = [str(p) for p in self.request.script_paths]
         return data
