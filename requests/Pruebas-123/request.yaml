@@ -1,0 +1,17 @@
+ticket_id: Pruebas-123
+ticket_title: Limpiar
+account: Local
+ar_ticket: N/A
+requester_name: Pruebas
+requester_email: pruebas@pruebas.com
+cc_emails:
+- pruebas@pruebas.com
+modification_type: Actualización de información en una tabla
+database: DbFondos_Lab_UAT
+environments:
+- uat
+script: pruebas_script.sql
+scheduled_time: '14:30'
+backup_dir: C:\SQL Server\Backup
+allow_risky_sql: false
+email_subject: pruebas@pruebas.com
