@@ -64,15 +64,19 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Python venv
-        shell: pwsh
+        shell: powershell
         run: |
-          if (!(Test-Path .venv)) { py -3.14 -m venv .venv }
-          .\.venv\Scripts\pip.exe install -r requirements.txt
-          .\.venv\Scripts\pip.exe install --no-deps -e .
+          $ErrorActionPreference = 'Continue'
+          if (!(Test-Path .venv)) { py -3.14 -m venv .venv; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          .\.venv\Scripts\pip.exe install --disable-pip-version-check -q -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.venv\Scripts\pip.exe install --disable-pip-version-check -q --no-deps -e .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run DBA Automation
-        shell: pwsh
+        shell: powershell
         run: |
+          $ErrorActionPreference = 'Continue'
           $argsList = @(
             "-m", "dba_runner", "run",
             "--request", "${{ inputs.request_path }}",
@@ -82,6 +86,7 @@ jobs:
           if ("${{ inputs.dry_run }}" -eq "true") { $argsList += "--dry-run" }
           if ("${{ inputs.run_at }}" -ne "") { $argsList += @("--run-at", "${{ inputs.run_at }}") }
           .\.venv\Scripts\python.exe @argsList
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Evidence Artifacts
         if: always()
