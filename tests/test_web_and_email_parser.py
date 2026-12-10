@@ -126,3 +126,41 @@ def test_web_metrics_endpoint() -> None:
     assert "total_runs" in data
     assert "success_rate_pct" in data
     assert "recent_series" in data
+
+
+def test_resolve_env_overrides_and_databases_endpoint(tmp_path: Path) -> None:
+    from dba_runner.cli import resolve_env_for_request
+    from dba_runner.models import RequestSpec, TargetEnvConfig
+
+    env_cfg = TargetEnvConfig(
+        key="prd",
+        display_name="Producción",
+        provider="local_sqlserver",
+        server="LOCAL",
+        database="DbFondos_Lab_PRD",
+        rds_identifier="lab",
+    )
+    req = RequestSpec(
+        ticket_id="T-1",
+        ticket_title="Demo",
+        account="Demo",
+        ar_ticket="N/A",
+        requester_name="Test",
+        requester_email="",
+        cc_emails=[],
+        modification_type="Update",
+        database="PersonalFinances",
+        environments=["prd"],
+        script_path=tmp_path / "a.sql",
+        backup_dir=r"D:\CustomBackups",
+    )
+    resolved = resolve_env_for_request(env_cfg, req)
+    assert resolved.database == "PersonalFinances"
+    assert resolved.backup_dir_override == r"D:\CustomBackups"
+
+    client = TestClient(web.app)
+    db_resp = client.get("/api/databases")
+    assert db_resp.status_code == 200
+    db_data = db_resp.json()
+    assert "databases" in db_data
+    assert "default_backup_dir" in db_data

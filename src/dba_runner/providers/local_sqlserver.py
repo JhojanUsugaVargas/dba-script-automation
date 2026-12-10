@@ -27,7 +27,10 @@ class LocalSqlServerProvider(DatabaseProvider):
         return initial, False
 
     def _get_backup_dir(self) -> Path:
-        raw_dir = os.getenv(self.env.backup_dir_env, r"C:\SQL Server\Backup").strip()
+        raw_dir = (
+            self.env.backup_dir_override
+            or os.getenv(self.env.backup_dir_env, r"C:\SQL Server\Backup")
+        ).strip()
         backup_dir = Path(raw_dir)
         backup_dir.mkdir(parents=True, exist_ok=True)
         return backup_dir

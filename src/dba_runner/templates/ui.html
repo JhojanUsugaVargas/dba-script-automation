@@ -385,12 +385,20 @@
                 <div class="form-row">
                   <div class="form-group">
                     <label for="f-database">Base de datos *</label>
-                    <input id="f-database" type="text" required value="DbFondos" />
+                    <input id="f-database" type="text" list="db-options" required value="DbFondos" placeholder="Elige o digita la BD" />
+                    <datalist id="db-options"></datalist>
+                    <span id="db-list-hint" class="hint">Elige una BD detectada en SQL Server o digita el nombre</span>
                   </div>
                   <div class="form-group">
                     <label for="f-scheduled">Hora programada (opcional)</label>
                     <input id="f-scheduled" type="text" placeholder="22:00" />
                   </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="f-backup-dir">Destino del Backup previo (Local / S3)</label>
+                  <input id="f-backup-dir" type="text" value="C:\SQL Server\Backup" placeholder="C:\SQL Server\Backup" />
+                  <span class="hint">El backup se ejecuta automáticamente antes del script. En local genera un archivo <code>.bak</code> en esta ruta; en AWS RDS lo envía al bucket S3 del perfil.</span>
                 </div>
 
                 <div class="form-group">

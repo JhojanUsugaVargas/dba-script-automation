@@ -14,7 +14,7 @@ from typing import Any, Optional
 
 from dotenv import load_dotenv
 
-from .cli import load_environments, load_request
+from .cli import load_environments, load_request, resolve_env_for_request
 from .models import (
     BackupResult,
     EnvironmentRunResult,
@@ -166,7 +166,7 @@ class LiveRunManager:
         if run_at and not dry_run:
             steps.append(StepState(id="schedule", title=f"Esperar ventana ({run_at})"))
         for env_key in req.environments:
-            cfg = envs[env_key]
+            cfg = resolve_env_for_request(envs[env_key], req)
             steps.append(StepState(id=f"{env_key}_start", title=f"Encender / Estado ({cfg.display_name})"))
             steps.append(StepState(id=f"{env_key}_backup", title=f"Backup previo ({cfg.database})"))
             steps.append(StepState(id=f"{env_key}_script", title=f"Ejecutar {req.script_path.name} ({cfg.display_name})"))
@@ -237,7 +237,7 @@ class LiveRunManager:
 
             # 3. Environments loop
             for env_key in req.environments:
-                env_cfg = envs[env_key]
+                env_cfg = resolve_env_for_request(envs[env_key], req)
                 res = self._run_env_with_steps(job, env_cfg, req, dry_run)
                 env_results.append(res)
                 if not res.success:
@@ -380,9 +380,9 @@ class LiveRunManager:
                 raise RuntimeError(f"Backup falló ({backup_res.lifecycle}): {backup_res.details}")
             self._append_log(
                 job,
-                f"[{env_cfg.display_name}] Backup SUCCESS (task_id={backup_res.task_id}, {backup_res.duration_seconds}s)",
+                f"[{env_cfg.display_name}] Backup SUCCESS (task_id={backup_res.task_id}, {backup_res.duration_seconds}s) → {backup_res.backup_location}",
             )
-            self._set_step(job, f"{env_key}_backup", "done", f"task_id={backup_res.task_id} ({backup_res.duration_seconds}s)")
+            self._set_step(job, f"{env_key}_backup", "done", f"{backup_res.backup_location} ({backup_res.duration_seconds}s)")
 
             self._set_step(job, f"{env_key}_script", "running")
             self._append_log(job, f"[{env_cfg.display_name}] Ejecutando {req.script_path.name}...")

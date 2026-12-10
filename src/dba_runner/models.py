@@ -21,6 +21,7 @@ class TargetEnvConfig:
     user_env: str = "LOCAL_SQL_USER"
     password_env: str = "LOCAL_SQL_PASSWORD"
     backup_dir_env: str = "LOCAL_BACKUP_DIR"
+    backup_dir_override: Optional[str] = None
     simulate_stopped: bool = False
     allow_auto_start: bool = True
     restore_stopped_state: bool = True
@@ -44,6 +45,7 @@ class RequestSpec:
     environments: list[str]
     script_path: Path
     scheduled_time: Optional[str] = None
+    backup_dir: Optional[str] = None
     allow_risky_sql: bool = False
     email_subject: str = ""
 

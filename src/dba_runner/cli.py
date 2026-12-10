@@ -7,6 +7,7 @@ import logging
 import os
 import sys
 import uuid
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -94,9 +95,23 @@ def load_request(request_path: Path) -> RequestSpec:
         environments=list(raw["environments"]),
         script_path=script_path,
         scheduled_time=raw.get("scheduled_time"),
+        backup_dir=raw.get("backup_dir") or None,
         allow_risky_sql=bool(raw.get("allow_risky_sql", False)),
         email_subject=str(raw.get("email_subject", "")),
     )
+
+
+def resolve_env_for_request(env_cfg: TargetEnvConfig, req: RequestSpec) -> TargetEnvConfig:
+    """Apply request-level database (local_sqlserver) and backup_dir overrides."""
+    new_db = env_cfg.database
+    if (
+        env_cfg.provider == "local_sqlserver"
+        and req.database
+        and req.database.strip().lower() != "dbfondos"
+    ):
+        new_db = req.database.strip()
+    new_backup_dir = req.backup_dir.strip() if req.backup_dir else env_cfg.backup_dir_override
+    return replace(env_cfg, database=new_db, backup_dir_override=new_backup_dir)
 
 
 def cmd_init_lab(args: argparse.Namespace) -> int:
@@ -286,7 +301,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     overall_success = True
 
     for env_key in req.environments:
-        res = _run_single_environment(envs[env_key], req, run_id, args.dry_run)
+        resolved_env = resolve_env_for_request(envs[env_key], req)
+        res = _run_single_environment(resolved_env, req, run_id, args.dry_run)
         env_results.append(res)
         if not res.success:
             overall_success = False

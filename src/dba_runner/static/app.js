@@ -64,8 +64,15 @@ function renderAreaSparkline(svgId, values, strokeColor, fillTop, fillBottom) {
   if (!svg) return;
   const w = 300;
   const h = 78;
+  if (!values || values.length === 0) {
+    svg.innerHTML = `
+      <line x1="8" y1="${h / 2}" x2="${w - 8}" y2="${h / 2}" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
+      <text x="${w / 2}" y="${h / 2 - 8}" text-anchor="middle" fill="#6b749f" font-size="11">Sin datos aún</text>
+    `;
+    return;
+  }
   const padY = 10;
-  const ptsData = values.length >= 2 ? values : [values[0] || 0.2, (values[0] || 0.2) * 1.1, values[0] || 0.2];
+  const ptsData = values.length >= 2 ? values : [values[0], values[0]];
   const maxV = Math.max(...ptsData, 0.5);
   const stepX = w / (ptsData.length - 1);
 
@@ -103,9 +110,21 @@ function renderTrendArea(svgId, series) {
   const innerW = w - padL - padR;
   const innerH = h - padT - padB;
 
+  if (!series || series.length === 0) {
+    const emptyGrid = [0, 0.33, 0.66, 1].map((t) => {
+      const y = padT + innerH * (1 - t);
+      return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="rgba(255,255,255,0.06)" stroke-width="1" />`;
+    }).join("");
+    svg.innerHTML = `
+      ${emptyGrid}
+      <text x="${w / 2}" y="${padT + innerH / 2}" text-anchor="middle" fill="#6b749f" font-size="12">Sin ejecuciones registradas</text>
+    `;
+    return;
+  }
+
   const vals = series.length >= 2
     ? series.map((s) => s.total_seconds)
-    : [0.3, 0.55, 0.72, series[0]?.total_seconds || 0.85];
+    : [series[0].total_seconds, series[0].total_seconds];
   const maxV = Math.max(...vals, 1.0);
 
   const gridLines = [0, 0.25, 0.5, 0.75, 1].map((t) => {
@@ -151,23 +170,23 @@ function renderTrendArea(svgId, series) {
 function renderGroupedBars(svgId, prd, uat, total) {
   const svg = $(svgId);
   if (!svg) return;
-  const maxV = Math.max(prd, uat, total, 4);
+  const maxV = Math.max(prd, uat, total, 1);
   const groups = [
-    { x: 16, vals: [0.55, 0.85, 0.65, 0.45], color: "#f72564", ratio: prd / maxV },
-    { x: 122, vals: [0.45, 0.72, 0.9, 0.58], color: "#00d2ff", ratio: uat / maxV },
-    { x: 228, vals: [0.6, 0.95, 0.75, 0.52], color: "#ff9f43", ratio: total / maxV },
+    { x: 16, vals: [0.55, 0.85, 0.65, 0.45], color: "#f72564", count: prd },
+    { x: 122, vals: [0.45, 0.72, 0.9, 0.58], color: "#00d2ff", count: uat },
+    { x: 228, vals: [0.6, 0.95, 0.75, 0.52], color: "#ff9f43", count: total },
   ];
 
   let bars = "";
   for (const g of groups) {
     g.vals.forEach((v, idx) => {
       const bx = g.x + idx * 18;
-      const bh = Math.max(12, Math.round(v * (0.4 + 0.6 * g.ratio) * 76));
-      const by = 86 - bh;
-      bars += `
-        <rect x="${bx}" y="10" width="11" height="76" rx="3" fill="rgba(255,255,255,0.04)" />
-        <rect x="${bx}" y="${by}" width="11" height="${bh}" rx="3" fill="${g.color}" opacity="${idx % 2 === 0 ? 0.95 : 0.65}" />
-      `;
+      bars += `<rect x="${bx}" y="10" width="11" height="76" rx="3" fill="rgba(255,255,255,0.04)" />`;
+      if (g.count > 0) {
+        const bh = Math.max(8, Math.round(v * (g.count / maxV) * 76));
+        const by = 86 - bh;
+        bars += `<rect x="${bx}" y="${by}" width="11" height="${bh}" rx="3" fill="${g.color}" opacity="${idx % 2 === 0 ? 0.95 : 0.65}" />`;
+      }
     });
   }
   svg.innerHTML = bars;
@@ -185,8 +204,21 @@ function renderWaveChart(svgId, series) {
   const innerW = w - padL - padR;
   const innerH = h - padT - padB;
 
-  const bkp = series.length >= 2 ? series.map((s) => s.backup_seconds) : [0.35, 0.42, 0.37, 0.46];
-  const scr = series.length >= 2 ? series.map((s) => s.script_seconds) : [0.28, 0.34, 0.29, 0.34];
+  const grid = [0.25, 0.5, 0.75, 1].map((t) => {
+    const y = padT + innerH * (1 - t);
+    return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="rgba(255,255,255,0.06)" />`;
+  }).join("");
+
+  if (!series || series.length === 0) {
+    svg.innerHTML = `
+      ${grid}
+      <text x="${w / 2}" y="${padT + innerH / 2}" text-anchor="middle" fill="#6b749f" font-size="12">Sin actividad reciente</text>
+    `;
+    return;
+  }
+
+  const bkp = series.length >= 2 ? series.map((s) => s.backup_seconds) : [series[0].backup_seconds, series[0].backup_seconds];
+  const scr = series.length >= 2 ? series.map((s) => s.script_seconds) : [series[0].script_seconds, series[0].script_seconds];
   const maxV = Math.max(...bkp, ...scr, 0.6);
 
   const toPoints = (arr) => arr.map((v, i) => [
@@ -206,12 +238,6 @@ function renderWaveChart(svgId, series) {
   const p2 = toPoints(scr);
   const peakIdx = bkp.indexOf(Math.max(...bkp));
   const [px, py] = p1[peakIdx];
-
-  const grid = [0.25, 0.5, 0.75, 1].map((t) => {
-    const y = padT + innerH * (1 - t);
-    return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="rgba(255,255,255,0.06)" />`;
-  }).join("");
-
   const dots = p1.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.5" fill="#f72564" />`).join("");
 
   svg.innerHTML = `
@@ -236,7 +262,7 @@ async function loadMetrics() {
     // Sidebar Dial
     const tasks = m.total_tasks_executed ?? 0;
     $("dial-value").textContent = String(tasks);
-    const dialPct = tasks > 0 ? Math.min(100, Math.max(20, (m.backup_success_pct || 75))) : 15;
+    const dialPct = tasks > 0 ? Math.min(100, Math.max(20, (m.backup_success_pct || 75))) : 0;
     const dialArc = $("sidebar-dial-arc");
     if (dialArc) dialArc.style.strokeDashoffset = String(289 - (289 * dialPct) / 100);
 
@@ -436,6 +462,7 @@ async function saveRequestAndMaybeRun(mode) {
   fd.append("environments", envs.join(","));
   fd.append("modification_type", $("f-modtype").value);
   fd.append("scheduled_time", $("f-scheduled").value);
+  fd.append("backup_dir", $("f-backup-dir").value);
   fd.append("requester_name", $("f-req-name").value);
   fd.append("requester_email", $("f-req-email").value);
   fd.append("cc_emails", $("f-cc").value);
@@ -722,9 +749,34 @@ $("global-search").addEventListener("input", () => {
   }
 });
 
+// --- Load SQL Server Databases ---
+async function loadDatabases() {
+  try {
+    const data = await (await fetch("/api/databases")).json();
+    const list = $("db-options");
+    if (list && data.databases) {
+      list.innerHTML = data.databases
+        .map((db) => `<option value="${escapeHtml(db)}"></option>`)
+        .join("");
+    }
+    if (data.default_backup_dir && $("f-backup-dir")) {
+      $("f-backup-dir").value = data.default_backup_dir;
+    }
+    const hint = $("db-list-hint");
+    if (hint) {
+      if (data.ok && data.databases.length) {
+        hint.textContent = `${data.databases.length} BDs detectadas en ${data.server} (despliega o digita el nombre)`;
+      } else {
+        hint.textContent = "Digita el nombre de la BD objetivo";
+      }
+    }
+  } catch {}
+}
+
 // Boot
 bindControlSwitches();
 loadHealthAndMeta();
+loadDatabases();
 loadRequests();
 loadHistory();
 loadMetrics();

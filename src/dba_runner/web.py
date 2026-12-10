@@ -22,7 +22,7 @@ from .cli import load_environments, load_request
 from .email_parser import parse_request_email
 from .github_client import GitHubActionsClient
 from .live_runner import live_manager
-from .sql_executor import run_sql_file
+from .sql_executor import run_sql_file, run_sql_query
 from .validator import validate_sql_file
 
 _PKG_DIR = Path(__file__).resolve().parent
@@ -98,7 +98,69 @@ def health() -> dict[str, Any]:
         "project_root": str(PROJECT_ROOT),
         "profiles": profiles,
         "sql_server": os.getenv("LOCAL_SQL_SERVER", ""),
+        "default_backup_dir": os.getenv("LOCAL_BACKUP_DIR", r"C:\SQL Server\Backup"),
     }
+
+
+@app.get("/api/databases")
+def api_list_databases() -> dict[str, Any]:
+    """List online user databases from the configured local SQL Server instance."""
+    load_dotenv(PROJECT_ROOT / ".env", override=True)
+    server = os.getenv("LOCAL_SQL_SERVER", "").strip()
+    user = os.getenv("LOCAL_SQL_USER", "").strip()
+    password = os.getenv("LOCAL_SQL_PASSWORD", "")
+    default_backup_dir = os.getenv("LOCAL_BACKUP_DIR", r"C:\SQL Server\Backup").strip()
+
+    if not server or not user or not password:
+        return {
+            "ok": False,
+            "server": server,
+            "default_backup_dir": default_backup_dir,
+            "databases": [],
+            "error": "Faltan credenciales locales en .env.",
+        }
+
+    try:
+        rc, stdout, stderr = run_sql_query(
+            server=server,
+            database="master",
+            user=user,
+            password=password,
+            query=(
+                "SET NOCOUNT ON; "
+                "SELECT name FROM sys.databases "
+                "WHERE database_id > 4 AND state_desc = 'ONLINE' "
+                "ORDER BY name;"
+            ),
+            timeout_seconds=10,
+        )
+        if rc != 0:
+            return {
+                "ok": False,
+                "server": server,
+                "default_backup_dir": default_backup_dir,
+                "databases": [],
+                "error": (stderr or stdout or "No se pudo consultar sys.databases").strip(),
+            }
+        dbs = [
+            ln.strip()
+            for ln in stdout.splitlines()
+            if ln.strip() and not ln.strip().startswith("---") and ln.strip().lower() != "name"
+        ]
+        return {
+            "ok": True,
+            "server": server,
+            "default_backup_dir": default_backup_dir,
+            "databases": dbs,
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "server": server,
+            "default_backup_dir": default_backup_dir,
+            "databases": [],
+            "error": str(exc),
+        }
 
 
 @app.post("/api/parse-email")
@@ -201,6 +263,7 @@ async def api_upload_request(
     environments: str = Form("prd,uat"),
     modification_type: str = Form("Actualización de información en una tabla"),
     scheduled_time: str = Form(""),
+    backup_dir: str = Form(""),
     requester_name: str = Form(""),
     requester_email: str = Form(""),
     cc_emails: str = Form(""),
@@ -257,6 +320,7 @@ async def api_upload_request(
         "environments": env_list,
         "script": safe_script,
         "scheduled_time": scheduled_time.strip() or None,
+        "backup_dir": backup_dir.strip() or None,
         "allow_risky_sql": bool(allow_risky_sql),
         "email_subject": email_subject.strip()
         or f"Ejecutar script {ticket_id.strip()} ({database.strip()})",
