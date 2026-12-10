@@ -573,6 +573,22 @@
               </div>
             </div>
           </div>
+
+          <div class="card-elevated" style="margin-top: 16px;">
+            <div class="card-header">
+              <div>
+                <h2>Logs del Job</h2>
+                <span id="gh-log-title" class="hint">Selecciona una ejecución o haz clic en "Ver Log" en un job</span>
+              </div>
+              <div class="actions-row wrap">
+                <input id="gh-log-search" type="text" placeholder="Buscar en logs..." style="width: 220px;" />
+                <button id="btn-gh-reload-log" class="btn btn-secondary btn-sm">Recargar Log</button>
+              </div>
+            </div>
+            <div id="gh-log-viewer" class="gh-log-viewer">
+              <p class="muted" style="margin: 8px;">Aquí se mostrarán los logs completos del job de GitHub Actions.</p>
+            </div>
+          </div>
         </section>
 
         <!-- PANEL 4: HISTORY -->

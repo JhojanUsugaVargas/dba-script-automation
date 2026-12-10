@@ -1,5 +1,8 @@
 let activeEventSource = null;
 let ghSelectedRunId = null;
+let ghSelectedJobId = null;
+let ghSelectedJobName = "";
+let ghRawLogText = "";
 let ghTimer = null;
 let cachedRuns = [];
 
@@ -652,11 +655,15 @@ async function loadGitHubRunJobs(runId) {
     $("gh-jobs-detail").innerHTML = `<p class="muted">${escapeHtml(data.error)}</p>`;
     return;
   }
-  const jobsHtml = (data.jobs || []).map((j) => `
+  const jobs = data.jobs || [];
+  const jobsHtml = jobs.map((j) => `
     <div class="gh-job-box">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <strong>${escapeHtml(j.name)}</strong>
-        ${ghBadge(j.status, j.conclusion)}
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+        <strong>${escapeHtml(j.name)} (${escapeHtml(j.runner_name || "runner")})</strong>
+        <div class="actions-row">
+          ${ghBadge(j.status, j.conclusion)}
+          <button class="btn btn-secondary btn-sm btn-view-job-log" data-job-id="${j.id}" data-job-name="${escapeHtml(j.name)}">Ver Log</button>
+        </div>
       </div>
       ${(j.steps || []).map((s) => `
         <div class="gh-step-row">
@@ -666,10 +673,77 @@ async function loadGitHubRunJobs(runId) {
       `).join("")}
     </div>
   `).join("");
-  const arts = (data.artifacts || []).map((a) => `<span class="pill pill-neutral">${escapeHtml(a.name)}</span>`).join(" ");
+  const arts = (data.artifacts || []).map(
+    (a) => `<a href="/api/github/artifacts/${a.id}/download" class="btn btn-secondary btn-sm">Descargar ${escapeHtml(a.name)} (.zip)</a>`
+  ).join(" ");
   $("gh-jobs-detail").innerHTML = (jobsHtml || `<p class="muted">Sin jobs reportados aún.</p>`) +
-    (arts ? `<div style="margin-top:8px;"><span class="hint">Artefactos:</span> ${arts}</div>` : "");
+    (arts ? `<div class="actions-row wrap" style="margin-top:10px;"><span class="hint">Artefactos:</span> ${arts}</div>` : "");
+
+  $("gh-jobs-detail").querySelectorAll(".btn-view-job-log").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      loadGitHubJobLogs(Number(btn.dataset.jobId), btn.dataset.jobName);
+    });
+  });
+
+  if (jobs.length && (!ghSelectedJobId || !jobs.some((j) => j.id === ghSelectedJobId))) {
+    const preferred = jobs.find((j) => j.name === "execute" && j.status === "completed")
+      || jobs.find((j) => j.status === "completed")
+      || jobs[0];
+    if (preferred) {
+      loadGitHubJobLogs(preferred.id, preferred.name);
+    }
+  }
 }
+
+function renderGhLogLines(rawText) {
+  const viewer = $("gh-log-viewer");
+  if (!viewer) return;
+  if (!rawText) {
+    viewer.innerHTML = `<p class="muted" style="margin:8px;">Sin líneas de log disponibles (el job puede seguir en cola o en ejecución).</p>`;
+    return;
+  }
+  const q = ($("gh-log-search")?.value || "").trim().toLowerCase();
+  const lines = rawText.split(/\r?\n/);
+  const filtered = q
+    ? lines.map((text, idx) => ({ text, num: idx + 1 })).filter((item) => item.text.toLowerCase().includes(q))
+    : lines.map((text, idx) => ({ text, num: idx + 1 }));
+
+  if (!filtered.length) {
+    viewer.innerHTML = `<p class="muted" style="margin:8px;">Ninguna línea coincide con "${escapeHtml(q)}".</p>`;
+    return;
+  }
+
+  viewer.innerHTML = filtered.map(({ text, num }) => {
+    const low = text.toLowerCase();
+    let cls = "log-line";
+    if (low.includes("##[error]") || low.includes("error:") || low.includes("falló")) cls += " log-err";
+    else if (low.includes("##[warning]") || low.includes("warning:")) cls += " log-warn";
+    else if (text.includes("##[group]")) cls += " log-group";
+    else if (text.includes("SQL>") || text.includes("Backup") || text.includes("Evidencias") || text.includes("Registros actualizados")) cls += " log-sql";
+    return `<div class="${cls}"><span class="log-num">${num}</span><span class="log-text">${escapeHtml(text)}</span></div>`;
+  }).join("");
+}
+
+async function loadGitHubJobLogs(jobId, jobName) {
+  ghSelectedJobId = jobId;
+  ghSelectedJobName = jobName || `Job #${jobId}`;
+  $("gh-log-title").textContent = `${ghSelectedJobName} (Job #${jobId}) — cargando...`;
+  const data = await (await fetch(`/api/github/jobs/${jobId}/logs`)).json();
+  if (!data.ok) {
+    ghRawLogText = "";
+    $("gh-log-title").textContent = `${ghSelectedJobName} (Job #${jobId})`;
+    $("gh-log-viewer").innerHTML = `<p class="muted" style="margin:8px;">${escapeHtml(data.error || "Log aún no disponible.")}</p>`;
+    return;
+  }
+  ghRawLogText = data.logs || "";
+  $("gh-log-title").textContent = `${ghSelectedJobName} (Job #${jobId})`;
+  renderGhLogLines(ghRawLogText);
+}
+
+$("gh-log-search").addEventListener("input", () => renderGhLogLines(ghRawLogText));
+$("btn-gh-reload-log").addEventListener("click", () => {
+  if (ghSelectedJobId) loadGitHubJobLogs(ghSelectedJobId, ghSelectedJobName);
+});
 
 $("btn-gh-refresh").addEventListener("click", () => { loadHealthAndMeta(); loadGitHubRuns(); });
 

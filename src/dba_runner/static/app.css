@@ -495,6 +495,41 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--c
 }
 .gh-step-row:last-child { border-bottom: none; }
 
+.gh-log-viewer {
+  background: #0b0e24;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  max-height: 460px;
+  overflow-y: auto;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.log-line {
+  display: flex;
+  gap: 12px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.log-line:hover { background: rgba(255, 255, 255, 0.04); }
+.log-num {
+  min-width: 38px;
+  text-align: right;
+  color: #525b88;
+  user-select: none;
+  flex-shrink: 0;
+}
+.log-text { flex: 1; color: #cbd5e1; }
+.log-warn { background: rgba(255, 159, 67, 0.12); }
+.log-warn .log-text { color: #fde68a; }
+.log-err { background: rgba(247, 37, 100, 0.14); }
+.log-err .log-text { color: #ff80a8; }
+.log-group .log-text { color: var(--cyan); font-weight: 700; }
+.log-sql .log-text { color: #4ade80; font-weight: 600; }
+
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 th, td { padding: 10px 10px; border-bottom: 1px solid var(--border); text-align: left; }

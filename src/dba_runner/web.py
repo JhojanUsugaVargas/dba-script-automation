@@ -14,7 +14,7 @@ from typing import Any, Optional
 import yaml
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -520,6 +520,25 @@ def api_github_run_jobs(run_id: int) -> dict[str, Any]:
         "jobs": jobs_res.get("jobs", []),
         "artifacts": art_res.get("artifacts", []),
     }
+
+
+@app.get("/api/github/jobs/{job_id}/logs")
+def api_github_job_logs(job_id: int) -> dict[str, Any]:
+    load_dotenv(PROJECT_ROOT / ".env", override=True)
+    return GitHubActionsClient().get_job_logs(job_id)
+
+
+@app.get("/api/github/artifacts/{artifact_id}/download")
+def api_github_download_artifact(artifact_id: int) -> Response:
+    load_dotenv(PROJECT_ROOT / ".env", override=True)
+    ok, payload = GitHubActionsClient().download_artifact_zip(artifact_id)
+    if not ok or not isinstance(payload, bytes):
+        raise HTTPException(status_code=404, detail=str(payload))
+    return Response(
+        content=payload,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="artifact_{artifact_id}.zip"'},
+    )
 
 
 @app.post("/api/github/dispatch")

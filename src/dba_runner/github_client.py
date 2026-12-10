@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import os
-from typing import Any
+import re
+from typing import Any, Union
 
 import httpx
+
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 class GitHubActionsClient:
@@ -191,3 +194,32 @@ class GitHubActionsClient:
             return {"ok": False, "error": self._handle_error(resp)}
         except httpx.HTTPError as exc:
             return {"ok": False, "error": f"Error disparando workflow: {exc}"}
+
+    def get_job_logs(self, job_id: int) -> dict[str, Any]:
+        if not self.is_configured():
+            return {"ok": False, "error": "GITHUB_TOKEN no configurado.", "logs": ""}
+
+        url = f"{self.base_url}/repos/{self.owner}/{self.repo}/actions/jobs/{job_id}/logs"
+        try:
+            with httpx.Client(timeout=20.0, follow_redirects=True) as client:
+                resp = client.get(url, headers=self._headers())
+            if resp.status_code != 200:
+                return {"ok": False, "error": self._handle_error(resp), "logs": ""}
+            cleaned = _ANSI_ESCAPE_RE.sub("", resp.text)
+            return {"ok": True, "job_id": job_id, "logs": cleaned}
+        except httpx.HTTPError as exc:
+            return {"ok": False, "error": f"Error descargando logs: {exc}", "logs": ""}
+
+    def download_artifact_zip(self, artifact_id: int) -> tuple[bool, Union[bytes, str]]:
+        if not self.is_configured():
+            return False, "GITHUB_TOKEN no configurado."
+
+        url = f"{self.base_url}/repos/{self.owner}/{self.repo}/actions/artifacts/{artifact_id}/zip"
+        try:
+            with httpx.Client(timeout=30.0, follow_redirects=True) as client:
+                resp = client.get(url, headers=self._headers())
+            if resp.status_code != 200:
+                return False, self._handle_error(resp)
+            return True, resp.content
+        except httpx.HTTPError as exc:
+            return False, f"Error descargando artefacto: {exc}"

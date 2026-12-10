@@ -164,3 +164,18 @@ def test_resolve_env_overrides_and_databases_endpoint(tmp_path: Path) -> None:
     db_data = db_resp.json()
     assert "databases" in db_data
     assert "default_backup_dir" in db_data
+
+
+def test_github_job_logs_endpoint(monkeypatch) -> None:
+    monkeypatch.setattr(
+        web.GitHubActionsClient,
+        "get_job_logs",
+        lambda self, job_id: {"ok": True, "job_id": job_id, "logs": "line1\nSQL> OK"},
+    )
+    client = TestClient(web.app)
+    resp = client.get("/api/github/jobs/12345/logs")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["job_id"] == 12345
+    assert "SQL> OK" in body["logs"]
