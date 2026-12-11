@@ -1,0 +1,23 @@
+USE [DbFondos_Lab_PRD];
+GO
+
+-- 1. Agregar la columna Version con valor por defecto 1
+-- Al usar NOT NULL con DEFAULT, SQL Server llena automáticamente los registros existentes con 1
+IF COL_LENGTH('dbo.CtaInversion', 'Version') IS NULL
+BEGIN
+    ALTER TABLE [dbo].[CtaInversion]
+    ADD [Version] INT NOT NULL 
+        CONSTRAINT DF_CtaInversion_Version DEFAULT (1);
+END
+GO
+
+-- 2. Verificar los resultados
+SELECT TOP (1000) 
+       [Id]
+      ,[Cuenta]
+      ,[FechaVencimiento]
+      ,[Estado]
+      ,[UpdatedAt]
+      ,[Version]
+FROM [DbFondos_Lab_PRD].[dbo].[CtaInversion];
+GO
