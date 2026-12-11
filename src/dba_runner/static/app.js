@@ -17,6 +17,25 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
+function showToast(title, detailHtml = "", variant = "info", durationMs = 6500) {
+  const container = $("toast-container");
+  if (!container) return;
+  const toast = document.createElement("div");
+  toast.className = `toast toast-${variant}`;
+  toast.innerHTML = `
+    <div class="toast-head">
+      <span class="toast-title">${escapeHtml(title)}</span>
+      <button type="button" class="toast-close" aria-label="Cerrar">&times;</button>
+    </div>
+    ${detailHtml ? `<div class="toast-body">${detailHtml}</div>` : ""}
+  `;
+  toast.querySelector(".toast-close")?.addEventListener("click", () => toast.remove());
+  container.appendChild(toast);
+  if (durationMs > 0) {
+    setTimeout(() => { if (toast.parentNode) toast.remove(); }, durationMs);
+  }
+}
+
 // --- Unified Navigation (Topbar + Sidebar + Inline Links) ---
 function switchView(target) {
   if (!target || !$(`tab-${target}`)) return;
@@ -46,8 +65,14 @@ function bindControlSwitches() {
 
   if (swDry && liveDry) {
     swDry.checked = liveDry.checked;
-    swDry.addEventListener("change", () => { liveDry.checked = swDry.checked; });
-    liveDry.addEventListener("change", () => { swDry.checked = liveDry.checked; });
+    swDry.addEventListener("change", () => {
+      liveDry.checked = swDry.checked;
+      updateLiveActionPreview();
+    });
+    liveDry.addEventListener("change", () => {
+      swDry.checked = liveDry.checked;
+      updateLiveActionPreview();
+    });
   }
   if (swPoll && ghPoll) {
     swPoll.checked = ghPoll.checked;
@@ -314,7 +339,8 @@ async function loadHealthAndMeta() {
   try {
     const data = await (await fetch("/api/health")).json();
     const srv = data.sql_server || "local";
-    $("badge-sql").innerHTML = `<span class="dot dot-cyan"></span><span class="chip-text">${escapeHtml(srv)}</span>`;
+    $("badge-sql").title = `SQL Server: ${srv}`;
+    $("badge-sql").innerHTML = `<span class="dot dot-cyan"></span><span class="chip-text">SQL OK</span>`;
     $("sidebar-root-hint").textContent = srv;
   } catch {
     $("badge-sql").innerHTML = `<span class="dot dot-err"></span><span class="chip-text">SQL error</span>`;
@@ -325,7 +351,8 @@ async function loadHealthAndMeta() {
     $("gh-actions-link").href = gh.actions_url;
     $("gh-repo-info").textContent = `${gh.owner}/${gh.repo}`;
     if (gh.configured) {
-      $("badge-gh").innerHTML = `<span class="dot dot-ok"></span><span class="chip-text">${escapeHtml(gh.repo)}</span>`;
+      $("badge-gh").title = `GitHub: ${gh.owner}/${gh.repo}`;
+      $("badge-gh").innerHTML = `<span class="dot dot-ok"></span><span class="chip-text">GitHub OK</span>`;
       $("gh-setup-banner").classList.add("hidden");
     } else {
       $("badge-gh").innerHTML = `<span class="dot dot-warn"></span><span class="chip-text">Sin token</span>`;
@@ -336,8 +363,9 @@ async function loadHealthAndMeta() {
   try {
     const tg = await (await fetch("/api/telegram/status")).json();
     if (tg.configured) {
-      const label = tg.bot_username ? `@${tg.bot_username}` : "Telegram OK";
-      $("badge-tg").innerHTML = `<span class="dot dot-ok"></span><span class="chip-text">${escapeHtml(label)}</span>`;
+      const label = tg.bot_username ? `@${tg.bot_username}` : "Bot activo";
+      $("badge-tg").title = `Telegram: ${label}`;
+      $("badge-tg").innerHTML = `<span class="dot dot-ok"></span><span class="chip-text">Telegram OK</span>`;
     } else {
       $("badge-tg").innerHTML = `<span class="dot dot-warn"></span><span class="chip-text">Sin Telegram</span>`;
     }
@@ -368,6 +396,7 @@ async function loadRequests() {
     if (prev) sel.value = prev;
   }
   syncLiveRiskCheckbox();
+  updateLiveActionPreview();
 }
 
 function syncLiveRiskCheckbox() {
@@ -377,7 +406,34 @@ function syncLiveRiskCheckbox() {
   }
 }
 
-$("live-request")?.addEventListener("change", syncLiveRiskCheckbox);
+function updateLiveActionPreview() {
+  const box = $("live-action-preview");
+  const startBtn = $("btn-start-live");
+  const isDry = Boolean($("live-dry-run")?.checked);
+  if (startBtn) {
+    startBtn.textContent = isDry ? "Simular en PC Local" : "Ejecutar en PC Local";
+  }
+  if (!box) return;
+  const req = requestsByPath[$("live-request")?.value];
+  if (!req) {
+    box.innerHTML = "Selecciona o carga una solicitud en <strong>1. Nueva Solicitud</strong> para ver el resumen aquí.";
+    return;
+  }
+  const profileVal = $("live-profile")?.value || "local_lab";
+  const profileLabel = profileVal === "local_lab" ? "SQL Server Local" : "AWS RDS";
+  const runAt = ($("live-run-at")?.value || "").trim();
+  const whenLabel = runAt ? `programado a las <strong>${escapeHtml(runAt)}</strong>` : "<strong>de inmediato</strong>";
+  const scriptsCount = req.script_count || 1;
+  const modeBadge = isDry
+    ? `<span class="mini-tag tag-violet">SIMULACIÓN (no modifica tablas)</span>`
+    : `<span class="mini-tag tag-pink">EJECUCIÓN REAL (hace backup previo + corre SQL)</span>`;
+  box.innerHTML = `${modeBadge} Ticket <strong>${escapeHtml(req.ticket_id)}</strong> (${scriptsCount} archivo(s)) en <strong>${escapeHtml(profileLabel)}</strong> ${whenLabel}. <span class="hint">Solo corre en este equipo; si necesitas rama y PR usa <strong>Crear Rama + PR en GitHub</strong>.</span>`;
+}
+
+$("live-request")?.addEventListener("change", () => { syncLiveRiskCheckbox(); updateLiveActionPreview(); });
+$("live-profile")?.addEventListener("change", updateLiveActionPreview);
+$("live-run-at")?.addEventListener("input", updateLiveActionPreview);
+$("live-allow-risky")?.addEventListener("change", updateLiveActionPreview);
 
 // --- Lab Reset ---
 $("btn-init-lab").addEventListener("click", async () => {
@@ -388,9 +444,10 @@ $("btn-init-lab").addEventListener("click", async () => {
     const res = await fetch("/api/lab/init", { method: "POST" });
     if (!res.ok) throw new Error((await res.json()).detail);
     btn.textContent = "Lab Listo ✓";
+    showToast("Laboratorio reiniciado", "Se restauraron las 250 filas de prueba en PRD y UAT.", "ok");
     setTimeout(() => { btn.textContent = "Reiniciar Lab"; }, 2500);
   } catch (err) {
-    alert("Error reiniciando lab: " + err.message);
+    showToast("Error reiniciando lab", escapeHtml(err.message), "err");
     btn.textContent = "Reiniciar Lab";
   } finally {
     btn.disabled = false;
@@ -421,6 +478,7 @@ $("btn-parse-email").addEventListener("click", async () => {
   $("env-prd").checked = (d.environments || []).includes("prd");
   $("env-uat").checked = (d.environments || []).includes("uat");
   $("parse-status").textContent = "Campos extraídos ✓";
+  showToast("Correo procesado", "Se autocompletaron los datos del requerimiento.", "ok");
 });
 
 // --- Drag & Drop Multi-File SQL ---
@@ -635,6 +693,58 @@ function askRiskApprovalModal(findings) {
 
 $("btn-validate-only").addEventListener("click", validateCurrentSql);
 
+async function createPullRequestForPath(reqPath, feedbackEl, triggerBtn) {
+  if (!reqPath) {
+    showToast("Sin solicitud", "Primero selecciona o guarda una solicitud.", "err");
+    return;
+  }
+  const origHtml = triggerBtn ? triggerBtn.innerHTML : "";
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    if (!triggerBtn.classList.contains("action-card")) {
+      triggerBtn.textContent = "Creando rama y PR...";
+    }
+  }
+  if (feedbackEl) {
+    feedbackEl.innerHTML = `<span style="color:#60a5fa;">Creando rama y Pull Request en GitHub...</span>`;
+  }
+  try {
+    const res = await fetch("/api/github/create-pr", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request_path: reqPath }),
+    });
+    const prRes = await res.json();
+    if (prRes.ok) {
+      const msgHtml = `<span style="color:#4ade80;">PR #${prRes.pr_number} creado en rama <code>${escapeHtml(prRes.branch)}</code>: <a href="${escapeHtml(prRes.pr_url)}" target="_blank" style="color:#00d2ff; text-decoration:underline;">Abrir PR #${prRes.pr_number} ↗</a></span> <button type="button" class="btn btn-secondary btn-sm btn-go-gh" style="margin-left:8px;">Ver en 3. GitHub y PRs</button>`;
+      if (feedbackEl) {
+        feedbackEl.innerHTML = msgHtml;
+        feedbackEl.querySelector(".btn-go-gh")?.addEventListener("click", () => switchView("github"));
+      }
+      showToast(
+        `PR #${prRes.pr_number} listo en GitHub`,
+        `Rama <code>${escapeHtml(prRes.branch)}</code> creada. <a href="${escapeHtml(prRes.pr_url)}" target="_blank">Abrir Pull Request ↗</a>`,
+        "ok",
+        8500
+      );
+      loadGitHubPulls();
+      setTimeout(loadGitHubRuns, 2500);
+    } else {
+      const errTxt = prRes.error || prRes.detail || "No se pudo crear el PR";
+      if (feedbackEl) feedbackEl.innerHTML = `<span style="color:#ff6b98;">Error creando PR: ${escapeHtml(errTxt)}</span>`;
+      showToast("Error creando Pull Request", escapeHtml(errTxt), "err");
+    }
+  } catch (err) {
+    if (feedbackEl) feedbackEl.innerHTML = `<span style="color:#ff6b98;">Error de red creando PR: ${escapeHtml(err.message)}</span>`;
+    showToast("Error de red", escapeHtml(err.message), "err");
+  } finally {
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.innerHTML = origHtml;
+    }
+  }
+}
+
 async function saveRequestAndMaybeRun(mode) {
   const ticket = $("f-ticket").value.trim();
   const scripts = getCurrentScriptsPayload();
@@ -688,21 +798,16 @@ async function saveRequestAndMaybeRun(mode) {
   $("live-request").value = data.request_path;
   $("gh-request").value = data.request_path;
   syncLiveRiskCheckbox();
-  $("upload-feedback").innerHTML = `<span style="color:#4ade80;">Solicitud guardada en <code>${escapeHtml(data.request_path)}</code></span>`;
+  updateLiveActionPreview();
+  $("upload-feedback").innerHTML = `<span style="color:#4ade80;">Borrador guardado en <code>${escapeHtml(data.request_path)}</code></span>`;
+
+  if (mode === "save") {
+    showToast("Borrador guardado", `Ticket guardado en <code>${escapeHtml(data.request_path)}</code>.`, "ok");
+    return;
+  }
 
   if (mode === "pr") {
-    $("upload-feedback").innerHTML = `<span style="color:#60a5fa;">Solicitud guardada. Creando Pull Request en GitHub...</span>`;
-    const prRes = await (await fetch("/api/github/create-pr", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ request_path: data.request_path }),
-    })).json();
-    if (prRes.ok) {
-      $("upload-feedback").innerHTML = `<span style="color:#4ade80;">PR #${prRes.pr_number} creado en rama <code>${escapeHtml(prRes.branch)}</code>: <a href="${escapeHtml(prRes.pr_url)}" target="_blank" style="color:#00d2ff; text-decoration:underline;">Abrir PR #${prRes.pr_number} ↗</a></span>`;
-      loadGitHubPulls();
-    } else {
-      $("upload-feedback").innerHTML = `<span style="color:#ff6b98;">Error creando PR: ${escapeHtml(prRes.error || prRes.detail)}</span>`;
-    }
+    await createPullRequestForPath(data.request_path, $("upload-feedback"), $("btn-save-pr"));
     return;
   }
 
@@ -712,6 +817,7 @@ async function saveRequestAndMaybeRun(mode) {
     if ($("sw-dryrun")) $("sw-dryrun").checked = $("live-dry-run").checked;
     if ($("live-allow-risky")) $("live-allow-risky").checked = allowRisky;
     $("live-run-at").value = "";
+    updateLiveActionPreview();
     await startLiveExecution();
   }
 }
@@ -840,6 +946,14 @@ async function startLiveExecution() {
 
 $("btn-start-live").addEventListener("click", startLiveExecution);
 
+$("btn-live-create-pr")?.addEventListener("click", () => {
+  createPullRequestForPath($("live-request")?.value, $("live-pr-feedback"), $("btn-live-create-pr"));
+});
+
+$("btn-art-create-pr")?.addEventListener("click", () => {
+  createPullRequestForPath($("live-request")?.value, $("live-pr-feedback"), $("btn-art-create-pr"));
+});
+
 $("btn-tg-test")?.addEventListener("click", async () => {
   const btn = $("btn-tg-test");
   btn.disabled = true;
@@ -849,9 +963,14 @@ $("btn-tg-test")?.addEventListener("click", async () => {
     $("live-console").textContent += res.ok
       ? `[Telegram] ${res.message}\n`
       : `[Telegram ERROR] ${res.error}\n`;
+    showToast(
+      res.ok ? "Telegram conectado" : "Error en Telegram",
+      escapeHtml(res.ok ? res.message : res.error),
+      res.ok ? "ok" : "err"
+    );
   } finally {
     btn.disabled = false;
-    btn.textContent = "Probar Telegram";
+    btn.textContent = "Probar bot Telegram";
   }
 });
 
@@ -1050,7 +1169,7 @@ async function loadGitHubPulls() {
   }
   const pulls = data.pulls || [];
   if (!pulls.length) {
-    box.innerHTML = `<p class="muted">No hay Pull Requests todavía. Usa <strong>Guardar + Crear PR</strong> o <strong>Crear PR (GitOps)</strong>.</p>`;
+    box.innerHTML = `<p class="muted">No hay Pull Requests todavía. Usa <strong>Subir a GitHub (Crear Rama + PR)</strong> o <strong>Crear Rama + Pull Request</strong>.</p>`;
     return;
   }
   box.innerHTML = pulls.map((p) => {
@@ -1074,20 +1193,8 @@ async function loadGitHubPulls() {
 
 $("btn-gh-refresh").addEventListener("click", () => { loadHealthAndMeta(); loadGitHubRuns(); loadGitHubPulls(); });
 
-$("btn-gh-create-pr")?.addEventListener("click", async () => {
-  $("gh-dispatch-msg").innerHTML = `<span style="color:#60a5fa;">Creando Pull Request en GitHub...</span>`;
-  const res = await (await fetch("/api/github/create-pr", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ request_path: $("gh-request").value }),
-  })).json();
-  if (res.ok) {
-    $("gh-dispatch-msg").innerHTML = `<span style="color:#4ade80;">PR #${res.pr_number} creado: <a href="${escapeHtml(res.pr_url)}" target="_blank" style="color:#00d2ff;">Abrir PR #${res.pr_number} ↗</a></span>`;
-    loadGitHubPulls();
-    setTimeout(loadGitHubRuns, 2500);
-  } else {
-    $("gh-dispatch-msg").innerHTML = `<span style="color:#ff6b98;">${escapeHtml(res.error || res.detail)}</span>`;
-  }
+$("btn-gh-create-pr")?.addEventListener("click", () => {
+  createPullRequestForPath($("gh-request")?.value, $("gh-dispatch-msg"), $("btn-gh-create-pr"));
 });
 
 $("btn-gh-dispatch").addEventListener("click", async () => {
@@ -1105,9 +1212,11 @@ $("btn-gh-dispatch").addEventListener("click", async () => {
   const data = await res.json();
   if (data.ok) {
     $("gh-dispatch-msg").innerHTML = `<span style="color:#4ade80;">${escapeHtml(data.message)}</span>`;
+    showToast("Workflow disparado en GitHub", escapeHtml(data.message), "ok");
     setTimeout(loadGitHubRuns, 2500);
   } else {
     $("gh-dispatch-msg").innerHTML = `<span style="color:#ff6b98;">${escapeHtml(data.error)}</span>`;
+    showToast("Error disparando workflow", escapeHtml(data.error), "err");
   }
 });
 

@@ -17,10 +17,10 @@
 
       <nav class="topnav" aria-label="Navegación principal">
         <button class="topnav-link active" data-nav="dashboard">Resumen</button>
-        <button class="topnav-link" data-nav="upload">Cargar .sql</button>
-        <button class="topnav-link" data-nav="live">Ejecución en Vivo</button>
-        <button class="topnav-link" data-nav="github">GitHub Actions</button>
-        <button class="topnav-link" data-nav="history">Historial</button>
+        <button class="topnav-link" data-nav="upload">1. Nueva Solicitud</button>
+        <button class="topnav-link" data-nav="live">2. Ejecutar Local</button>
+        <button class="topnav-link" data-nav="github">3. GitHub y PRs</button>
+        <button class="topnav-link" data-nav="history">4. Historial</button>
       </nav>
 
       <div class="topbar-actions">
@@ -80,7 +80,7 @@
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
             </svg>
-            <span>Cargar Script (.sql)</span>
+            <span>1. Nueva Solicitud</span>
           </button>
 
           <button class="sidenav-item" data-nav="live">
@@ -88,7 +88,7 @@
               <rect x="3" y="4" width="18" height="16" rx="3"></rect>
               <path d="M8 10l3 2.5L8 15M13 15h4"></path>
             </svg>
-            <span>Ejecución en Vivo</span>
+            <span>2. Ejecutar Local</span>
           </button>
 
           <button class="sidenav-item" data-nav="github">
@@ -98,7 +98,7 @@
               <circle cx="12" cy="18" r="2.5"></circle>
               <path d="M6 8.5v2a4 4 0 0 0 6 3.5m6-5.5v2a4 4 0 0 1-6 3.5v1.5"></path>
             </svg>
-            <span>GitHub Actions</span>
+            <span>3. GitHub y PRs</span>
           </button>
 
           <button class="sidenav-item" data-nav="history">
@@ -106,7 +106,7 @@
               <circle cx="12" cy="12" r="9"></circle>
               <path d="M12 7v5l3 2"></path>
             </svg>
-            <span>Historial y Evidencias</span>
+            <span>4. Historial</span>
           </button>
         </nav>
 
@@ -184,6 +184,36 @@
               </div>
               <div id="kpi-backups" class="kpi-pill pill-glow-cyan">0</div>
             </div>
+          </div>
+
+          <!-- QUICK INTERACTIVE ACTION STRIP -->
+          <div class="quick-actions-strip">
+            <button type="button" class="quick-card" data-nav="upload">
+              <div class="quick-card-head">
+                <span class="mini-tag tag-cyan">PASO 1</span>
+                <span class="quick-arrow">→</span>
+              </div>
+              <div class="quick-card-title">1. Cargar Nueva Solicitud</div>
+              <div class="quick-card-sub">Pega el correo, sube tus .sql/.txt y elige Local o GitHub PR</div>
+            </button>
+
+            <button type="button" class="quick-card" data-nav="live">
+              <div class="quick-card-head">
+                <span class="mini-tag tag-pink">PASO 2</span>
+                <span class="quick-arrow">→</span>
+              </div>
+              <div class="quick-card-title">2. Ejecutar en PC Local</div>
+              <div class="quick-card-sub">Backup previo + sqlcmd en vivo con monitoreo y Telegram</div>
+            </button>
+
+            <button type="button" class="quick-card" data-nav="github">
+              <div class="quick-card-head">
+                <span class="mini-tag tag-violet">PASO 3</span>
+                <span class="quick-arrow">→</span>
+              </div>
+              <div class="quick-card-title">3. Crear PR y Ver Pipelines</div>
+              <div class="quick-card-sub">Crea rama change/&lt;ticket&gt;, abre PR y audita GitHub Actions</div>
+            </button>
           </div>
 
           <!-- BENTO 3-COLUMN ANALYTICS GRID -->
@@ -339,6 +369,13 @@
 
         <!-- PANEL 1: UPLOAD & EMAIL PARSER -->
         <section id="tab-upload" class="tab-panel">
+          <div class="flow-guide">
+            <span class="flow-step"><span class="flow-num">1</span> Pega correo o sube .sql/.txt</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step"><span class="flow-num">2</span> Verifica BD y Backup</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step"><span class="flow-num">3</span> Elige cómo continuar (GitHub PR o PC Local)</span>
+          </div>
           <div class="grid-2">
             <div class="card-elevated">
               <div class="card-header">
@@ -455,12 +492,30 @@
                   <input id="f-subject" type="text" placeholder="Ejecutar script en el ambiente • Producción • Calidad" />
                 </div>
 
-                <div class="actions-row wrap">
-                  <button type="button" id="btn-validate-only" class="btn btn-secondary">Validar SQL</button>
-                  <button type="button" id="btn-save-request" class="btn btn-secondary">Guardar Solicitud</button>
-                  <button type="button" id="btn-save-pr" class="btn btn-primary-outline">Guardar + Crear PR</button>
-                  <button type="button" id="btn-save-dryrun" class="btn btn-primary-outline">Guardar + Simular</button>
-                  <button type="button" id="btn-save-run" class="btn btn-primary">Guardar + Ejecutar Local</button>
+                <div class="actions-row wrap" style="margin-bottom: 12px;">
+                  <button type="button" id="btn-validate-only" class="btn btn-secondary btn-sm">Revisar seguridad SQL</button>
+                  <button type="button" id="btn-save-request" class="btn btn-secondary btn-sm">Solo guardar borrador (sin ejecutar)</button>
+                </div>
+
+                <div class="action-cards-heading">¿Cómo quieres procesar esta solicitud?</div>
+                <div class="action-cards-grid">
+                  <button type="button" id="btn-save-pr" class="action-card card-gitops">
+                    <span class="action-card-badge badge-cyan">RECOMENDADO · GITHUB</span>
+                    <span class="action-card-title">Subir a GitHub (Crear Rama + PR)</span>
+                    <span class="action-card-desc">Crea rama change/&lt;ticket&gt;, abre Pull Request con validación automática y ejecuta al hacer Merge.</span>
+                  </button>
+
+                  <button type="button" id="btn-save-run" class="action-card card-local">
+                    <span class="action-card-badge badge-pink">RÁPIDO · SOLO PC</span>
+                    <span class="action-card-title">Ejecutar directo en PC Local</span>
+                    <span class="action-card-desc">Corre backup + scripts ahora en tu SQL Server local (NO crea rama ni PR en GitHub).</span>
+                  </button>
+
+                  <button type="button" id="btn-save-dryrun" class="action-card card-sim">
+                    <span class="action-card-badge badge-violet">PRUEBA SEGURA</span>
+                    <span class="action-card-title">Simular sin modificar la BD</span>
+                    <span class="action-card-desc">Prueba todo el flujo paso a paso en modo Dry-Run sin alterar tablas.</span>
+                  </button>
                 </div>
                 <div id="upload-feedback" class="feedback-msg"></div>
               </form>
@@ -471,6 +526,13 @@
         <!-- PANEL 2: LIVE EXECUTION -->
         <section id="tab-live" class="tab-panel">
           <div class="card-elevated">
+            <div class="card-header">
+              <div>
+                <h2 style="margin-bottom: 4px;">Ejecución Directa en tu PC (SQL Local)</h2>
+                <span class="hint">Corre backup previo y scripts desde este equipo. Para trazabilidad en GitHub usa el botón de PR.</span>
+              </div>
+              <button type="button" id="btn-tg-test" class="btn btn-secondary btn-sm">Probar bot Telegram</button>
+            </div>
             <div class="toolbar">
               <div class="form-group">
                 <label for="live-request">Solicitud</label>
@@ -488,21 +550,23 @@
                 <input id="live-run-at" type="text" placeholder="Inmediato" style="width: 120px;" />
               </div>
               <div class="form-group" style="justify-content: flex-end;">
-                <label class="check-pill"><input type="checkbox" id="live-dry-run" /> Dry-Run (simular)</label>
+                <label class="check-pill"><input type="checkbox" id="live-dry-run" /> Solo simular (no modifica BD)</label>
               </div>
               <div class="form-group" style="justify-content: flex-end;">
-                <label class="check-pill"><input type="checkbox" id="live-allow-risky" /> Aprobar alertas</label>
+                <label class="check-pill"><input type="checkbox" id="live-allow-risky" /> Autorizar alertas SQL</label>
               </div>
               <div class="form-group" style="justify-content: flex-end;">
-                <button id="btn-start-live" class="btn btn-primary">Ejecutar Ahora</button>
+                <button type="button" id="btn-start-live" class="btn btn-primary">Ejecutar en PC Local</button>
               </div>
               <div class="form-group" style="justify-content: flex-end;">
-                <button id="btn-tg-approve" class="btn btn-primary-outline" title="Envía tarjeta con botones Aprobar / Cancelar a tu Telegram">Aprobar por Telegram</button>
+                <button type="button" id="btn-tg-approve" class="btn btn-primary-outline" title="Envía tarjeta con botones Aprobar / Cancelar a tu Telegram">Pedir aprobación en Telegram</button>
               </div>
               <div class="form-group" style="justify-content: flex-end;">
-                <button id="btn-tg-test" class="btn btn-secondary btn-sm">Probar Telegram</button>
+                <button type="button" id="btn-live-create-pr" class="btn btn-gitops" title="Crea rama change/&lt;ticket&gt; y abre Pull Request en GitHub para la solicitud seleccionada">Crear Rama + PR en GitHub</button>
               </div>
             </div>
+            <div id="live-action-preview" class="action-preview-bar">Selecciona una solicitud para ver el resumen antes de ejecutar.</div>
+            <div id="live-pr-feedback" class="feedback-msg"></div>
           </div>
 
           <div class="grid-2" style="margin-top: 16px;">
@@ -512,15 +576,16 @@
                 <span id="live-job-badge" class="pill pill-neutral">Sin ejecución activa</span>
               </div>
               <div id="stepper" class="stepper">
-                <p class="muted">Selecciona una solicitud y presiona <strong>Ejecutar Ahora</strong> para ver el progreso en tiempo real.</p>
+                <p class="muted">Selecciona una solicitud y presiona <strong>Ejecutar en PC Local</strong> para ver el progreso en tiempo real.</p>
               </div>
 
               <div id="live-artifacts" class="artifacts-box hidden">
                 <h3>Evidencias generadas</h3>
                 <div class="actions-row wrap">
                   <a id="art-report" href="#" target="_blank" class="btn btn-primary btn-sm">Ver Reporte HTML</a>
-                  <a id="art-eml" href="#" class="btn btn-secondary btn-sm">Descargar Borrador Outlook (.eml)</a>
-                  <a id="art-audit" href="#" target="_blank" class="btn btn-secondary btn-sm">Ver JSON</a>
+                  <a id="art-eml" href="#" class="btn btn-secondary btn-sm">Descargar Correo Outlook (.eml)</a>
+                  <a id="art-audit" href="#" target="_blank" class="btn btn-secondary btn-sm">Ver Auditoría JSON</a>
+                  <button type="button" id="btn-art-create-pr" class="btn btn-primary-outline btn-sm">Crear Rama + PR en GitHub</button>
                 </div>
               </div>
             </div>
@@ -537,16 +602,23 @@
 
         <!-- PANEL 3: GITHUB ACTIONS -->
         <section id="tab-github" class="tab-panel">
+          <div class="flow-guide">
+            <span class="flow-step"><span class="flow-num">1</span> Crear Rama + PR</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step"><span class="flow-num">2</span> Validación automática y Merge en GitHub</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step"><span class="flow-num">3</span> Runner local ejecuta en SQL Server</span>
+          </div>
           <div class="card-elevated">
             <div class="card-header">
               <div>
-                <h2>Monitor de Pipelines — GitHub Actions</h2>
+                <h2>GitHub &amp; Pull Requests (Trazabilidad GitOps)</h2>
                 <p id="gh-repo-info" class="hint">Cargando configuración...</p>
               </div>
               <div class="actions-row wrap">
                 <label class="check-pill"><input type="checkbox" id="gh-autorefresh" checked /> Auto-actualizar (5s)</label>
                 <button id="btn-gh-refresh" class="btn btn-secondary btn-sm">Actualizar</button>
-                <a id="gh-actions-link" href="#" target="_blank" class="btn btn-secondary btn-sm">Abrir GitHub Actions</a>
+                <a id="gh-actions-link" href="#" target="_blank" class="btn btn-secondary btn-sm">Ver en GitHub ↗</a>
               </div>
             </div>
 
@@ -556,7 +628,7 @@
 
             <div class="toolbar" style="margin-top: 12px;">
               <div class="form-group">
-                <label for="gh-request">Solicitud a disparar</label>
+                <label for="gh-request">Solicitud</label>
                 <select id="gh-request"></select>
               </div>
               <div class="form-group">
@@ -571,13 +643,13 @@
                 <input id="gh-run-at" type="text" placeholder="Opcional" style="width: 110px;" />
               </div>
               <div class="form-group" style="justify-content: flex-end;">
-                <label class="check-pill"><input type="checkbox" id="gh-dry-run" checked /> Dry-Run</label>
+                <label class="check-pill"><input type="checkbox" id="gh-dry-run" checked /> Solo simular (no modifica BD)</label>
               </div>
               <div class="form-group" style="justify-content: flex-end;">
-                <button id="btn-gh-dispatch" class="btn btn-primary">Disparar Workflow</button>
+                <button type="button" id="btn-gh-create-pr" class="btn btn-primary" title="Crea rama change/&lt;ticket&gt;, sube los scripts y abre un PR en GitHub">Crear Rama + Pull Request</button>
               </div>
               <div class="form-group" style="justify-content: flex-end;">
-                <button id="btn-gh-create-pr" class="btn btn-primary-outline">Crear PR (GitOps)</button>
+                <button type="button" id="btn-gh-dispatch" class="btn btn-primary-outline" title="Dispara execute-sql.yml directamente sobre main sin abrir Pull Request">Ejecutar Pipeline sin PR</button>
               </div>
             </div>
             <div id="gh-dispatch-msg" class="feedback-msg"></div>
@@ -680,6 +752,8 @@
       </div>
     </div>
   </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script src="/static/app.js"></script>
 </body>

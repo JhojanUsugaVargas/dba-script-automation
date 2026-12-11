@@ -21,6 +21,8 @@ from .models import BackupResult, ExecutionReport, ScriptExecResult
 from .sql_executor import run_sql_file, run_sql_query
 
 logger = logging.getLogger(__name__)
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 _DIVIDER = "━━━━━━━━━━━━━━━━━━━━"
 
