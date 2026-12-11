@@ -332,6 +332,16 @@ async function loadHealthAndMeta() {
       $("gh-setup-banner").classList.remove("hidden");
     }
   } catch {}
+
+  try {
+    const tg = await (await fetch("/api/telegram/status")).json();
+    if (tg.configured) {
+      const label = tg.bot_username ? `@${tg.bot_username}` : "Telegram OK";
+      $("badge-tg").innerHTML = `<span class="dot dot-ok"></span><span class="chip-text">${escapeHtml(label)}</span>`;
+    } else {
+      $("badge-tg").innerHTML = `<span class="dot dot-warn"></span><span class="chip-text">Sin Telegram</span>`;
+    }
+  } catch {}
 }
 
 async function loadRequests() {
@@ -730,44 +740,14 @@ function showArtifacts(art) {
   $("live-artifacts").classList.remove("hidden");
 }
 
-async function startLiveExecution() {
-  const reqPath = $("live-request").value;
-  const reqInfo = requestsByPath[reqPath];
-  let allowRisky = Boolean($("live-allow-risky")?.checked);
-  if (reqInfo && reqInfo.errors > 0 && !reqInfo.allow_risky_sql && !allowRisky) {
-    const approved = await askRiskApprovalModal(reqInfo.findings);
-    if (!approved) return;
-    allowRisky = true;
-    if ($("live-allow-risky")) $("live-allow-risky").checked = true;
-  }
-
+function connectToLiveJob(jobId, snap) {
   if (activeEventSource) { activeEventSource.close(); activeEventSource = null; }
-  $("live-artifacts").classList.add("hidden");
-  $("live-console").textContent = "Iniciando ejecución...\n";
-
-  const payload = {
-    request_path: reqPath,
-    profile: $("live-profile").value,
-    dry_run: $("live-dry-run").checked,
-    run_at: $("live-run-at").value.trim() || null,
-    allow_risky: allowRisky,
-  };
-  const res = await fetch("/api/jobs/run", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    $("live-console").textContent = "Error: " + (data.detail || "No se pudo iniciar");
-    return;
+  if (snap) {
+    updateLiveBadge(snap.status);
+    renderStepper(snap.steps);
   }
 
-  const snap = data.snapshot;
-  updateLiveBadge(snap.status);
-  renderStepper(snap.steps);
-
-  const es = new EventSource(`/api/jobs/${data.job_id}/stream`);
+  const es = new EventSource(`/api/jobs/${jobId}/stream`);
   activeEventSource = es;
 
   es.addEventListener("snapshot", (e) => {
@@ -807,7 +787,99 @@ async function startLiveExecution() {
   });
 }
 
+async function startLiveExecution() {
+  const reqPath = $("live-request").value;
+  const reqInfo = requestsByPath[reqPath];
+  let allowRisky = Boolean($("live-allow-risky")?.checked);
+  if (reqInfo && reqInfo.errors > 0 && !reqInfo.allow_risky_sql && !allowRisky) {
+    const approved = await askRiskApprovalModal(reqInfo.findings);
+    if (!approved) return;
+    allowRisky = true;
+    if ($("live-allow-risky")) $("live-allow-risky").checked = true;
+  }
+
+  $("live-artifacts").classList.add("hidden");
+  $("live-console").textContent = "Iniciando ejecución...\n";
+
+  const payload = {
+    request_path: reqPath,
+    profile: $("live-profile").value,
+    dry_run: $("live-dry-run").checked,
+    run_at: $("live-run-at").value.trim() || null,
+    allow_risky: allowRisky,
+  };
+  const res = await fetch("/api/jobs/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    $("live-console").textContent = "Error: " + (data.detail || "No se pudo iniciar");
+    return;
+  }
+  connectToLiveJob(data.job_id, data.snapshot);
+}
+
 $("btn-start-live").addEventListener("click", startLiveExecution);
+
+$("btn-tg-test")?.addEventListener("click", async () => {
+  const btn = $("btn-tg-test");
+  btn.disabled = true;
+  btn.textContent = "Enviando...";
+  try {
+    const res = await (await fetch("/api/telegram/test", { method: "POST" })).json();
+    $("live-console").textContent += res.ok
+      ? `[Telegram] ${res.message}\n`
+      : `[Telegram ERROR] ${res.error}\n`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Probar Telegram";
+  }
+});
+
+$("btn-tg-approve")?.addEventListener("click", async () => {
+  const reqPath = $("live-request").value;
+  $("live-artifacts").classList.add("hidden");
+  $("live-console").textContent = "Enviando solicitud de aprobación a tu Telegram...\n";
+  const b = $("live-job-badge");
+  b.className = "pill pill-warn";
+  b.textContent = "ESPERANDO TELEGRAM";
+
+  const res = await fetch("/api/telegram/request-approval", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      request_path: reqPath,
+      profile: $("live-profile").value,
+      dry_run: $("live-dry-run").checked,
+      run_at: $("live-run-at").value.trim() || null,
+      allow_risky: Boolean($("live-allow-risky")?.checked),
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    $("live-console").textContent += "Error: " + (data.detail || "No se pudo enviar a Telegram");
+    return;
+  }
+  $("live-console").textContent += `Tarjeta enviada (ID ${data.approval_id}). Toca 'Aprobar y ejecutar' en Telegram...\n`;
+
+  const poll = setInterval(async () => {
+    try {
+      const st = await (await fetch(`/api/telegram/approvals/${data.approval_id}`)).json();
+      if (st.status === "approved" && st.job_id) {
+        clearInterval(poll);
+        $("live-console").textContent += `Aprobado desde Telegram! Conectando a job ${st.job_id}...\n`;
+        connectToLiveJob(st.job_id, null);
+      } else if (st.status === "rejected") {
+        clearInterval(poll);
+        b.className = "pill pill-err";
+        b.textContent = "CANCELADO";
+        $("live-console").textContent += "Ejecución cancelada desde Telegram.\n";
+      }
+    } catch {}
+  }, 2000);
+});
 
 // --- GitHub Actions Monitor ---
 function ghBadge(status, conclusion) {

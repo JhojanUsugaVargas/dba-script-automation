@@ -254,14 +254,23 @@ def _run_single_environment(
     error_message: Optional[str] = None
     success = False
 
+    notifier = None
+    if not dry_run:
+        from .telegram_bot import TelegramNotifier
+        notifier = TelegramNotifier()
+
     try:
         logger.info("[%s] Verificando estado de %s...", env_cfg.display_name, env_cfg.rds_identifier)
         initial_status, was_started = provider.start_instance_if_needed()
         if was_started:
             logger.info("[%s] Instancia encendida (estaba %s).", env_cfg.display_name, initial_status)
+            if notifier:
+                notifier.notify_env_rds_started(env_cfg.display_name, env_cfg.rds_identifier)
 
         logger.info("[%s] Ejecutando backup de %s...", env_cfg.display_name, env_cfg.database)
         backup_res = provider.run_backup(req.ticket_id, run_id)
+        if notifier:
+            notifier.notify_env_backup(env_cfg.display_name, backup_res)
         if backup_res.lifecycle != "SUCCESS":
             raise RuntimeError(
                 f"El backup falló ({backup_res.lifecycle}): {backup_res.details}"
@@ -283,6 +292,8 @@ def _run_single_environment(
             )
             res_item = provider.execute_script(sp)
             exec_list.append(res_item)
+            if notifier:
+                notifier.notify_env_script(env_cfg.display_name, res_item)
             if not res_item.success:
                 raise RuntimeError(
                     f"El script {sp.name} finalizó con exit code {res_item.exit_code}: {res_item.error_text}"
@@ -302,6 +313,8 @@ def _run_single_environment(
             was_stopped, final_status = provider.stop_instance_if_needed(was_started)
             if was_stopped:
                 logger.info("[%s] Instancia detenida nuevamente (%s).", env_cfg.display_name, final_status)
+                if notifier:
+                    notifier.notify_env_rds_stopped(env_cfg.display_name, env_cfg.rds_identifier, final_status)
         except Exception as stop_exc:
             logger.error("[%s] Error al detener instancia: %s", env_cfg.display_name, stop_exc)
             final_status = f"error-stopping: {stop_exc}"
@@ -350,6 +363,19 @@ def cmd_run(args: argparse.Namespace) -> int:
     env_results: list[EnvironmentRunResult] = []
     overall_success = True
 
+    from .telegram_bot import TelegramNotifier
+    notifier = TelegramNotifier()
+    source_label = "GitHub Actions" if os.getenv("GITHUB_ACTIONS") == "true" else "CLI Local"
+    notifier.notify_run_started(
+        ticket_id=req.ticket_id,
+        database=req.database,
+        environments=req.environments,
+        script_names=[p.name for p in req.script_paths],
+        profile=args.profile,
+        dry_run=args.dry_run,
+        source=source_label,
+    )
+
     for env_key in req.environments:
         resolved_env = resolve_env_for_request(envs[env_key], req)
         res = _run_single_environment(resolved_env, req, run_id, args.dry_run)
@@ -379,6 +405,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     logger.info("  - Borrador Correo (.eml): %s", artifacts["reply_eml"])
     logger.info("  - Auditoría JSON: %s", artifacts["audit_json"])
 
+    notifier.notify_run_finished(report, artifacts["report_html"])
     return 0 if overall_success else 1
 
 

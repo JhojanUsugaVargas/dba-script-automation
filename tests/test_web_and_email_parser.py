@@ -305,3 +305,75 @@ def test_multi_file_upload_validate_and_reports(tmp_path: Path, monkeypatch) -> 
     html_txt = arts["report_html"].read_text(encoding="utf-8")
     assert "01_seguro.sql" in html_txt
     assert "02_riesgo.txt" in html_txt
+
+
+def test_telegram_bot_security_and_endpoints(tmp_path: Path, monkeypatch) -> None:
+    from dba_runner.telegram_bot import TelegramBotService, TelegramNotifier
+
+    monkeypatch.setenv("DBA_DISABLE_TELEGRAM_POLLING", "1")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "dummy:token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "999999")
+
+    # Unconfigured notifier skips cleanly
+    empty_notifier = TelegramNotifier(token="CHANGE_ME", chat_id="CHANGE_ME")
+    assert empty_notifier.is_configured() is False
+    assert empty_notifier.send_message("hola")["skipped"] is True
+
+    sent_messages: list[tuple[str, str]] = []
+    edited_messages: list[str] = []
+
+    monkeypatch.setattr(
+        TelegramNotifier,
+        "send_message",
+        lambda self, text, reply_markup=None, parse_mode="HTML", chat_id=None: (
+            sent_messages.append((str(chat_id or self.chat_id), text)) or {"ok": True}
+        ),
+    )
+    monkeypatch.setattr(TelegramNotifier, "answer_callback_query", lambda self, qid, text="": None)
+    monkeypatch.setattr(
+        TelegramNotifier,
+        "edit_message_text",
+        lambda self, chat_id, msg_id, text, parse_mode="HTML": edited_messages.append(text),
+    )
+
+    svc = TelegramBotService()
+    svc._project_root = tmp_path
+
+    # Unauthorized chat is strictly ignored
+    svc.handle_update({"message": {"chat": {"id": 111111}, "text": "/ayuda"}})
+    assert sent_messages == []
+
+    # Authorized chat receives help menu
+    svc.handle_update({"message": {"chat": {"id": 999999}, "text": "/ayuda"}})
+    assert len(sent_messages) == 1
+    assert "/estado" in sent_messages[0][1]
+
+    # Request approval + reject flow
+    req_dir = tmp_path / "requests" / "TG-1"
+    req_dir.mkdir(parents=True)
+    (req_dir / "s.sql").write_text("SELECT 1;", encoding="utf-8")
+    (req_dir / "request.yaml").write_text(
+        "ticket_id: TG-1\ndatabase: DbFondos\nenvironments: [prd]\nscript: s.sql\n",
+        encoding="utf-8",
+    )
+    rec = svc.request_approval("requests/TG-1/request.yaml", "local_lab", True, None, False, tmp_path)
+    assert rec["status"] == "pending"
+
+    svc.handle_update(
+        {
+            "callback_query": {
+                "id": "cb1",
+                "data": f"reject:{rec['approval_id']}",
+                "message": {"chat": {"id": 999999}, "message_id": 42},
+            }
+        }
+    )
+    assert svc.get_approval(rec["approval_id"])["status"] == "rejected"
+    assert any("Cancelado" in m for m in edited_messages)
+
+    client = TestClient(web.app)
+    st_resp = client.get("/api/telegram/status")
+    assert st_resp.status_code == 200
+    t_resp = client.post("/api/telegram/test")
+    assert t_resp.status_code == 200
+    assert t_resp.json()["ok"] is True

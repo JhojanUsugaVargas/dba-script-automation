@@ -7,6 +7,7 @@ import os
 import queue
 import re
 import tempfile
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Optional
@@ -23,6 +24,7 @@ from .email_parser import parse_request_email
 from .github_client import GitHubActionsClient
 from .live_runner import live_manager
 from .sql_executor import run_sql_file, run_sql_query
+from .telegram_bot import TelegramNotifier, telegram_service
 from .validator import validate_sql_file
 
 _PKG_DIR = Path(__file__).resolve().parent
@@ -30,7 +32,18 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 load_dotenv(PROJECT_ROOT / ".env")
 
-app = FastAPI(title="DBA Script Automation — Control Center")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if os.getenv("DBA_DISABLE_TELEGRAM_POLLING") != "1":
+        telegram_service.start(PROJECT_ROOT)
+    try:
+        yield
+    finally:
+        telegram_service.stop()
+
+
+app = FastAPI(title="DBA Script Automation — Control Center", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(_PKG_DIR / "static")), name="static")
 
 _SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -749,3 +762,51 @@ def api_metrics() -> dict[str, Any]:
         "avg_script_seconds": avg_script_seconds,
         "recent_series": recent_series,
     }
+
+
+@app.get("/api/telegram/status")
+def api_telegram_status() -> dict[str, Any]:
+    load_dotenv(PROJECT_ROOT / ".env", override=True)
+    return telegram_service.get_status()
+
+
+@app.post("/api/telegram/test")
+def api_telegram_test() -> dict[str, Any]:
+    load_dotenv(PROJECT_ROOT / ".env", override=True)
+    notifier = TelegramNotifier()
+    if not notifier.is_configured():
+        return {"ok": False, "error": "Telegram no configurado en .env."}
+    resp = notifier.send_message(
+        "🔔 <b>DBA Control Center</b> — Conexión con Telegram verificada correctamente.\n"
+        "Envía /ayuda para ver los comandos disponibles."
+    )
+    if not resp.get("ok"):
+        return {"ok": False, "error": resp.get("description") or resp.get("error") or "Error enviando mensaje"}
+    return {"ok": True, "message": "Mensaje de prueba enviado a tu Telegram."}
+
+
+@app.post("/api/telegram/request-approval")
+def api_telegram_request_approval(body: RunJobBody) -> dict[str, Any]:
+    load_dotenv(PROJECT_ROOT / ".env", override=True)
+    _resolve_under_root(body.request_path)
+    try:
+        rec = telegram_service.request_approval(
+            request_path=body.request_path,
+            profile=body.profile,
+            dry_run=body.dry_run,
+            run_at=body.run_at.strip() if body.run_at else None,
+            allow_risky=body.allow_risky,
+            project_root=PROJECT_ROOT,
+        )
+        return {"ok": True, **rec}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/telegram/approvals/{approval_id}")
+def api_telegram_get_approval(approval_id: str) -> dict[str, Any]:
+    _validate_safe_segment(approval_id, "approval_id")
+    rec = telegram_service.get_approval(approval_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Solicitud de aprobación no encontrada.")
+    return rec

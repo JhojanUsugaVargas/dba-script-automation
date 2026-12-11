@@ -25,6 +25,7 @@ from .models import (
 from .providers import build_provider
 from .reporter import write_execution_artifacts
 from .scheduler import parse_target_time
+from .telegram_bot import TelegramNotifier
 from .validator import validate_sql_file
 
 
@@ -216,6 +217,16 @@ class LiveRunManager:
         findings = []
         env_results: list[EnvironmentRunResult] = []
         overall_success = True
+        notifier = TelegramNotifier()
+        notifier.notify_run_started(
+            ticket_id=req.ticket_id,
+            database=req.database,
+            environments=req.environments,
+            script_names=[p.name for p in req.script_paths],
+            profile=job.profile,
+            dry_run=dry_run,
+            source="Portal Web",
+        )
 
         try:
             # 1. Validate SQL
@@ -298,6 +309,7 @@ class LiveRunManager:
 
             self._set_step(job, "report", "done", f"Guardado en runs/{job.run_id}")
             self._append_log(job, f"Evidencias listas: {artifacts['report_html'].name} y {artifacts['reply_eml'].name}")
+            notifier.notify_run_finished(report, artifacts["report_html"])
             self._broadcast(job.job_id, "done", job.to_snapshot())
 
     def _run_env_with_steps(
@@ -384,6 +396,7 @@ class LiveRunManager:
         error_message: Optional[str] = None
         success = False
 
+        notifier = TelegramNotifier()
         try:
             self._set_step(job, f"{env_key}_start", "running")
             self._append_log(job, f"[{env_cfg.display_name}] Verificando instancia {env_cfg.rds_identifier}...")
@@ -391,10 +404,13 @@ class LiveRunManager:
             detail = "Encendida automáticamente" if was_started else f"Estado: {initial_status}"
             self._append_log(job, f"[{env_cfg.display_name}] {detail}")
             self._set_step(job, f"{env_key}_start", "done", detail)
+            if was_started:
+                notifier.notify_env_rds_started(env_cfg.display_name, env_cfg.rds_identifier)
 
             self._set_step(job, f"{env_key}_backup", "running")
             self._append_log(job, f"[{env_cfg.display_name}] Iniciando backup de {env_cfg.database}...")
             backup_res = provider.run_backup(req.ticket_id, job.run_id)
+            notifier.notify_env_backup(env_cfg.display_name, backup_res)
             if backup_res.lifecycle != "SUCCESS":
                 self._set_step(job, f"{env_key}_backup", "failed", backup_res.lifecycle)
                 raise RuntimeError(f"Backup falló ({backup_res.lifecycle}): {backup_res.details}")
@@ -411,6 +427,7 @@ class LiveRunManager:
                 self._append_log(job, f"[{env_cfg.display_name}] Ejecutando {idx + 1}/{total_scripts}: {sp.name}...")
                 res_item = provider.execute_script(sp)
                 exec_list.append(res_item)
+                notifier.notify_env_script(env_cfg.display_name, res_item)
                 if res_item.output_text:
                     for ln in res_item.output_text.splitlines():
                         self._append_log(job, f"  SQL> {ln}")
@@ -438,6 +455,7 @@ class LiveRunManager:
                 if was_stopped:
                     self._append_log(job, f"[{env_cfg.display_name}] Instancia detenida ({final_status}).")
                     self._set_step(job, f"{env_key}_stop", "done", final_status)
+                    notifier.notify_env_rds_stopped(env_cfg.display_name, env_cfg.rds_identifier, final_status)
                 else:
                     self._set_step(job, f"{env_key}_stop", "skipped", f"Se mantiene {final_status}")
             except Exception as stop_exc:
