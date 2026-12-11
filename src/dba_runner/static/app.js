@@ -30,7 +30,7 @@ function switchView(target) {
 
   if (target === "dashboard") loadMetrics();
   if (target === "history") loadHistory();
-  if (target === "github") loadGitHubRuns();
+  if (target === "github") { loadGitHubRuns(); loadGitHubPulls(); }
 }
 
 document.querySelectorAll("[data-nav]").forEach((el) => {
@@ -690,6 +690,22 @@ async function saveRequestAndMaybeRun(mode) {
   syncLiveRiskCheckbox();
   $("upload-feedback").innerHTML = `<span style="color:#4ade80;">Solicitud guardada en <code>${escapeHtml(data.request_path)}</code></span>`;
 
+  if (mode === "pr") {
+    $("upload-feedback").innerHTML = `<span style="color:#60a5fa;">Solicitud guardada. Creando Pull Request en GitHub...</span>`;
+    const prRes = await (await fetch("/api/github/create-pr", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request_path: data.request_path }),
+    })).json();
+    if (prRes.ok) {
+      $("upload-feedback").innerHTML = `<span style="color:#4ade80;">PR #${prRes.pr_number} creado en rama <code>${escapeHtml(prRes.branch)}</code>: <a href="${escapeHtml(prRes.pr_url)}" target="_blank" style="color:#00d2ff; text-decoration:underline;">Abrir PR #${prRes.pr_number} ↗</a></span>`;
+      loadGitHubPulls();
+    } else {
+      $("upload-feedback").innerHTML = `<span style="color:#ff6b98;">Error creando PR: ${escapeHtml(prRes.error || prRes.detail)}</span>`;
+    }
+    return;
+  }
+
   if (mode === "dryrun" || mode === "run") {
     switchView("live");
     $("live-dry-run").checked = (mode === "dryrun");
@@ -701,6 +717,7 @@ async function saveRequestAndMaybeRun(mode) {
 }
 
 $("btn-save-request").addEventListener("click", () => saveRequestAndMaybeRun("save"));
+$("btn-save-pr")?.addEventListener("click", () => saveRequestAndMaybeRun("pr"));
 $("btn-save-dryrun").addEventListener("click", () => saveRequestAndMaybeRun("dryrun"));
 $("btn-save-run").addEventListener("click", () => saveRequestAndMaybeRun("run"));
 
@@ -1023,7 +1040,55 @@ $("btn-gh-reload-log").addEventListener("click", () => {
   if (ghSelectedJobId) loadGitHubJobLogs(ghSelectedJobId, ghSelectedJobName);
 });
 
-$("btn-gh-refresh").addEventListener("click", () => { loadHealthAndMeta(); loadGitHubRuns(); });
+async function loadGitHubPulls() {
+  const box = $("gh-pulls-list");
+  if (!box) return;
+  const data = await (await fetch("/api/github/pulls")).json();
+  if (!data.ok) {
+    box.innerHTML = `<p class="muted">${escapeHtml(data.error || "Sin conexión a GitHub.")}</p>`;
+    return;
+  }
+  const pulls = data.pulls || [];
+  if (!pulls.length) {
+    box.innerHTML = `<p class="muted">No hay Pull Requests todavía. Usa <strong>Guardar + Crear PR</strong> o <strong>Crear PR (GitOps)</strong>.</p>`;
+    return;
+  }
+  box.innerHTML = pulls.map((p) => {
+    const badge = p.merged
+      ? `<span class="pill pill-ok">MERGED</span>`
+      : (p.state === "open" ? `<span class="pill pill-run">OPEN</span>` : `<span class="pill pill-neutral">CLOSED</span>`);
+    return `
+      <div class="gh-run-card" style="cursor:default;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <strong>#${p.number} ${escapeHtml(p.title)}</strong>
+          ${badge}
+        </div>
+        <div class="hint" style="margin-top:4px;"><code>${escapeHtml(p.head_ref)}</code> → <code>${escapeHtml(p.base_ref)}</code> · ${escapeHtml(p.user)}</div>
+        <div class="actions-row" style="margin-top:8px;">
+          <a href="${escapeHtml(p.html_url)}" target="_blank" class="btn btn-secondary btn-sm">Revisar / Mergear en GitHub ↗</a>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+$("btn-gh-refresh").addEventListener("click", () => { loadHealthAndMeta(); loadGitHubRuns(); loadGitHubPulls(); });
+
+$("btn-gh-create-pr")?.addEventListener("click", async () => {
+  $("gh-dispatch-msg").innerHTML = `<span style="color:#60a5fa;">Creando Pull Request en GitHub...</span>`;
+  const res = await (await fetch("/api/github/create-pr", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ request_path: $("gh-request").value }),
+  })).json();
+  if (res.ok) {
+    $("gh-dispatch-msg").innerHTML = `<span style="color:#4ade80;">PR #${res.pr_number} creado: <a href="${escapeHtml(res.pr_url)}" target="_blank" style="color:#00d2ff;">Abrir PR #${res.pr_number} ↗</a></span>`;
+    loadGitHubPulls();
+    setTimeout(loadGitHubRuns, 2500);
+  } else {
+    $("gh-dispatch-msg").innerHTML = `<span style="color:#ff6b98;">${escapeHtml(res.error || res.detail)}</span>`;
+  }
+});
 
 $("btn-gh-dispatch").addEventListener("click", async () => {
   $("gh-dispatch-msg").textContent = "Enviando dispatch...";

@@ -9,6 +9,10 @@ on:
   push:
     branches: ["main"]
 
+permissions:
+  contents: read
+  pull-requests: write
+
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -31,9 +35,38 @@ jobs:
         run: pytest -v
 
       - name: Validate all request.yaml and SQL scripts
+        id: val
         run: |
-          set -e
+          set -o pipefail
+          rm -f validation_summary.txt
+          overall=0
           for req in requests/*/request.yaml; do
-            echo "=== Validando $req ==="
-            python -m dba_runner validate --request "$req"
+            echo "=== Validando $req ===" | tee -a validation_summary.txt
+            if ! python -m dba_runner validate --request "$req" 2>&1 | tee -a validation_summary.txt; then
+              overall=1
+            fi
+            echo "" >> validation_summary.txt
           done
+          exit $overall
+
+      - name: Comment validation summary on Pull Request
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          OUTCOME: ${{ steps.val.outcome }}
+        run: |
+          python - << 'PY'
+          import os, pathlib, httpx
+          summary = pathlib.Path("validation_summary.txt").read_text(encoding="utf-8", errors="replace") if pathlib.Path("validation_summary.txt").exists() else "(sin salida)"
+          icon = "✅" if os.getenv("OUTCOME") == "success" else "⚠️"
+          body = (
+              f"### {icon} Validación Estática SQL — `{os.getenv('OUTCOME')}`\n\n"
+              f"```text\n{summary[:5500]}\n```\n"
+              f"_Generado automáticamente por `Validate SQL Requests`._"
+          )
+          url = f"https://api.github.com/repos/{os.getenv('REPO')}/issues/{os.getenv('PR_NUMBER')}/comments"
+          r = httpx.post(url, headers={"Authorization": f"Bearer {os.getenv('GH_TOKEN')}", "Accept": "application/vnd.github+json"}, json={"body": body}, timeout=15)
+          print("Comment status:", r.status_code)
+          PY

@@ -429,3 +429,51 @@ def test_telegram_interactive_panels_and_progress(tmp_path: Path, monkeypatch) -
     )
     assert len(edited) == 1
     assert "HISTORIAL Y EVIDENCIAS" in edited[0][0]
+
+
+def test_github_create_pr_and_pulls_endpoints(tmp_path: Path, monkeypatch) -> None:
+    from dba_runner.telegram_bot import TelegramNotifier
+
+    monkeypatch.setenv("DBA_DISABLE_TELEGRAM_POLLING", "1")
+    monkeypatch.setattr(web, "PROJECT_ROOT", tmp_path)
+    req_dir = tmp_path / "requests" / "PR-10"
+    req_dir.mkdir(parents=True)
+    (req_dir / "fix.sql").write_text("BEGIN TRAN; UPDATE dbo.T SET A=1 WHERE Id=1; COMMIT;", encoding="utf-8")
+    (req_dir / "request.yaml").write_text(
+        "ticket_id: PR-10\nticket_title: Demo PR\ndatabase: DbFondos\nenvironments: [prd]\nscript: fix.sql\n",
+        encoding="utf-8",
+    )
+
+    captured_pr: dict = {}
+
+    def fake_create_pr(self, ticket_id, request_dir, pr_title, pr_body, base_branch="main"):
+        captured_pr["ticket_id"] = ticket_id
+        captured_pr["pr_title"] = pr_title
+        captured_pr["pr_body"] = pr_body
+        return {
+            "ok": True,
+            "pr_number": 7,
+            "pr_url": "https://github.com/org/repo/pull/7",
+            "branch": "change/PR-10",
+            "title": pr_title,
+        }
+
+    monkeypatch.setattr(web.GitHubActionsClient, "create_change_pr", fake_create_pr)
+    monkeypatch.setattr(
+        web.GitHubActionsClient,
+        "list_pull_requests",
+        lambda self, state="all", limit=10: {"ok": True, "pulls": [{"number": 7, "state": "open"}]},
+    )
+    monkeypatch.setattr(TelegramNotifier, "notify_pr_created", lambda *a, **kw: None)
+
+    client = TestClient(web.app)
+    resp = client.post("/api/github/create-pr", json={"request_path": "requests/PR-10/request.yaml"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["pr_number"] == 7
+    assert "PR-10" in captured_pr["pr_body"]
+
+    pulls = client.get("/api/github/pulls")
+    assert pulls.status_code == 200
+    assert pulls.json()["pulls"][0]["number"] == 7

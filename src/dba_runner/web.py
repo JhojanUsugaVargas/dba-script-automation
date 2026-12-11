@@ -92,6 +92,11 @@ class GitHubDispatchBody(BaseModel):
     ref: str = "main"
 
 
+class CreatePrBody(BaseModel):
+    request_path: str
+    base_branch: str = "main"
+
+
 @app.get("/", response_class=HTMLResponse)
 def index() -> HTMLResponse:
     html = (_PKG_DIR / "templates" / "ui.html").read_text(encoding="utf-8")
@@ -626,6 +631,72 @@ def api_github_download_artifact(artifact_id: int) -> Response:
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="artifact_{artifact_id}.zip"'},
     )
+
+
+@app.get("/api/github/pulls")
+def api_github_pulls(state: str = "all", limit: int = 10) -> dict[str, Any]:
+    load_dotenv(PROJECT_ROOT / ".env", override=True)
+    return GitHubActionsClient().list_pull_requests(state=state, limit=limit)
+
+
+@app.post("/api/github/create-pr")
+def api_github_create_pr(body: CreatePrBody) -> dict[str, Any]:
+    load_dotenv(PROJECT_ROOT / ".env", override=True)
+    req_path = _resolve_under_root(body.request_path)
+    if not req_path.exists():
+        raise HTTPException(status_code=404, detail="Archivo request.yaml no encontrado.")
+
+    spec = load_request(req_path)
+    findings = _validate_all_scripts(spec)
+    errors = sum(1 for f in findings if f.severity == "ERROR")
+    warnings = sum(1 for f in findings if f.severity == "WARNING")
+    scripts_list = ", ".join(p.name for p in spec.script_paths)
+
+    if errors == 0 and warnings == 0:
+        val_summary = "🟢 Sin hallazgos de seguridad."
+    elif errors > 0 and spec.allow_risky_sql:
+        val_summary = f"🟡 {errors} alerta(s), {warnings} advertencia(s) — **Aprobado explícitamente por DBA (`allow_risky_sql: true`)**."
+    else:
+        val_summary = f"🟠 {errors} error(es), {warnings} advertencia(s)."
+
+    pr_title = f"feat({spec.ticket_id}): {spec.ticket_title or scripts_list}"
+    findings_md = "\n".join(
+        f"- **[{f.severity}]** `{f.rule}` (línea {f.line}): {f.message}"
+        for f in findings[:15]
+    )
+    pr_body = (
+        f"## Requerimiento DBA — `{spec.ticket_id}`\n\n"
+        f"| Campo | Valor |\n|---|---|\n"
+        f"| **Ticket** | `{spec.ticket_id}` |\n"
+        f"| **Cuenta** | {spec.account or 'N/A'} |\n"
+        f"| **Base de datos** | `{spec.database}` |\n"
+        f"| **Ambientes** | `{', '.join(spec.environments)}` |\n"
+        f"| **Destino backup** | `{spec.backup_dir or 'Por defecto'}` |\n"
+        f"| **Hora programada** | `{spec.scheduled_time or 'Inmediata'}` |\n"
+        f"| **Solicitante** | {spec.requester_name or 'N/A'} |\n"
+        f"| **Scripts (en orden)** | `{scripts_list}` |\n\n"
+        f"### Validación Estática SQL\n{val_summary}\n"
+        + (f"\n{findings_md}\n" if findings_md else "")
+        + "\n> Al hacer **Merge** a `main`, el workflow `Execute DBA SQL Request` ejecutará el cambio bajo aprobación en `production-approval`."
+    )
+
+    res = GitHubActionsClient().create_change_pr(
+        ticket_id=spec.ticket_id,
+        request_dir=req_path.parent,
+        pr_title=pr_title,
+        pr_body=pr_body,
+        base_branch=body.base_branch,
+    )
+    if res.get("ok"):
+        TelegramNotifier().notify_pr_created(
+            ticket_id=spec.ticket_id,
+            pr_number=res["pr_number"],
+            pr_url=res["pr_url"],
+            branch=res["branch"],
+            database=spec.database,
+            script_names=[p.name for p in spec.script_paths],
+        )
+    return res
 
 
 @app.post("/api/github/dispatch")

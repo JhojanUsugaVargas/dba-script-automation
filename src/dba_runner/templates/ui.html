@@ -458,6 +458,7 @@
                 <div class="actions-row wrap">
                   <button type="button" id="btn-validate-only" class="btn btn-secondary">Validar SQL</button>
                   <button type="button" id="btn-save-request" class="btn btn-secondary">Guardar Solicitud</button>
+                  <button type="button" id="btn-save-pr" class="btn btn-primary-outline">Guardar + Crear PR</button>
                   <button type="button" id="btn-save-dryrun" class="btn btn-primary-outline">Guardar + Simular</button>
                   <button type="button" id="btn-save-run" class="btn btn-primary">Guardar + Ejecutar Local</button>
                 </div>
@@ -575,8 +576,24 @@
               <div class="form-group" style="justify-content: flex-end;">
                 <button id="btn-gh-dispatch" class="btn btn-primary">Disparar Workflow</button>
               </div>
+              <div class="form-group" style="justify-content: flex-end;">
+                <button id="btn-gh-create-pr" class="btn btn-primary-outline">Crear PR (GitOps)</button>
+              </div>
             </div>
             <div id="gh-dispatch-msg" class="feedback-msg"></div>
+          </div>
+
+          <div class="card-elevated" style="margin-top: 16px;">
+            <div class="card-header">
+              <div>
+                <h2>Pull Requests (Trazabilidad GitOps)</h2>
+                <span class="hint">Cada cambio revisado, comentado por Actions y auditado en PR</span>
+              </div>
+              <span class="mini-tag tag-cyan">Plan → Approve → Apply</span>
+            </div>
+            <div id="gh-pulls-list" class="gh-runs-list" style="max-height: 220px;">
+              <p class="muted">Cargando Pull Requests...</p>
+            </div>
           </div>
 
           <div class="grid-2" style="margin-top: 16px;">

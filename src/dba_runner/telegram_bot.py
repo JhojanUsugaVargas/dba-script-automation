@@ -260,6 +260,25 @@ class TelegramNotifier:
         )
         self._push_live_card()
 
+    def notify_pr_created(
+        self,
+        ticket_id: str,
+        pr_number: int,
+        pr_url: str,
+        branch: str,
+        database: str,
+        script_names: list[str],
+    ) -> None:
+        self.send_message(
+            f"🔀 <b>Pull Request #{pr_number} abierto (GitOps)</b>\n"
+            f"{_DIVIDER}\n"
+            f"• <b>Ticket:</b> <code>{_esc(ticket_id)}</code>\n"
+            f"• <b>Rama:</b> <code>{_esc(branch)}</code> → <code>main</code>\n"
+            f"• <b>BD:</b> <code>{_esc(database)}</code>\n"
+            f"• <b>Scripts ({len(script_names)}):</b> <code>{_esc(', '.join(script_names))}</code>\n"
+            f"• <a href=\"{_esc(pr_url)}\">Revisar / Mergear PR en GitHub ↗</a>"
+        )
+
     def notify_run_finished(
         self,
         report: ExecutionReport,

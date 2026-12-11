@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import re
+from datetime import datetime
+from pathlib import Path
 from typing import Any, Union
 
 import httpx
@@ -223,3 +226,124 @@ class GitHubActionsClient:
             return True, resp.content
         except httpx.HTTPError as exc:
             return False, f"Error descargando artefacto: {exc}"
+
+    def list_pull_requests(self, state: str = "all", limit: int = 10) -> dict[str, Any]:
+        if not self.is_configured():
+            return {"ok": False, "configured": False, "error": "GITHUB_TOKEN no configurado.", "pulls": []}
+
+        url = f"{self.base_url}/repos/{self.owner}/{self.repo}/pulls"
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                resp = client.get(
+                    url,
+                    headers=self._headers(),
+                    params={"state": state, "per_page": limit, "sort": "updated", "direction": "desc"},
+                )
+            if resp.status_code != 200:
+                return {"ok": False, "configured": True, "error": self._handle_error(resp), "pulls": []}
+            pulls = []
+            for p in resp.json():
+                pulls.append(
+                    {
+                        "number": p["number"],
+                        "title": p.get("title"),
+                        "state": p.get("state"),
+                        "merged": bool(p.get("merged_at")),
+                        "head_ref": (p.get("head") or {}).get("ref", ""),
+                        "base_ref": (p.get("base") or {}).get("ref", ""),
+                        "user": (p.get("user") or {}).get("login", ""),
+                        "created_at": p.get("created_at"),
+                        "html_url": p.get("html_url"),
+                    }
+                )
+            return {"ok": True, "configured": True, "pulls": pulls}
+        except httpx.HTTPError as exc:
+            return {"ok": False, "configured": True, "error": f"Error listando PRs: {exc}", "pulls": []}
+
+    def create_change_pr(
+        self,
+        ticket_id: str,
+        request_dir: Path,
+        pr_title: str,
+        pr_body: str,
+        base_branch: str = "main",
+    ) -> dict[str, Any]:
+        if not self.is_configured():
+            return {"ok": False, "error": "GITHUB_TOKEN no configurado en .env."}
+
+        safe_ticket = re.sub(r"[^A-Za-z0-9._-]+", "-", ticket_id.strip()).strip("-.") or "change"
+        branch = f"change/{safe_ticket}"
+
+        try:
+            with httpx.Client(timeout=20.0) as client:
+                # 1. Get base branch SHA
+                ref_resp = client.get(
+                    f"{self.base_url}/repos/{self.owner}/{self.repo}/git/ref/heads/{base_branch}",
+                    headers=self._headers(),
+                )
+                if ref_resp.status_code != 200:
+                    return {"ok": False, "error": self._handle_error(ref_resp)}
+                base_sha = ref_resp.json()["object"]["sha"]
+
+                # 2. Create branch (append timestamp if branch already exists)
+                create_ref = client.post(
+                    f"{self.base_url}/repos/{self.owner}/{self.repo}/git/refs",
+                    headers=self._headers(),
+                    json={"ref": f"refs/heads/{branch}", "sha": base_sha},
+                )
+                if create_ref.status_code == 422:
+                    branch = f"change/{safe_ticket}-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+                    create_ref = client.post(
+                        f"{self.base_url}/repos/{self.owner}/{self.repo}/git/refs",
+                        headers=self._headers(),
+                        json={"ref": f"refs/heads/{branch}", "sha": base_sha},
+                    )
+                if create_ref.status_code not in (200, 201):
+                    return {"ok": False, "error": self._handle_error(create_ref)}
+
+                # 3. Upload every file in request_dir onto the new branch
+                files = sorted(p for p in request_dir.iterdir() if p.is_file())
+                if not files:
+                    return {"ok": False, "error": f"No hay archivos en {request_dir}."}
+
+                for fpath in files:
+                    repo_path = f"requests/{request_dir.name}/{fpath.name}"
+                    contents_url = f"{self.base_url}/repos/{self.owner}/{self.repo}/contents/{repo_path}"
+                    payload: dict[str, Any] = {
+                        "message": f"chore({ticket_id}): add {fpath.name}",
+                        "content": base64.b64encode(fpath.read_bytes()).decode("ascii"),
+                        "branch": branch,
+                    }
+                    existing = client.get(
+                        contents_url, headers=self._headers(), params={"ref": branch}
+                    )
+                    if existing.status_code == 200:
+                        payload["sha"] = existing.json().get("sha")
+                    put_resp = client.put(contents_url, headers=self._headers(), json=payload)
+                    if put_resp.status_code not in (200, 201):
+                        return {"ok": False, "error": self._handle_error(put_resp)}
+
+                # 4. Open Pull Request
+                pr_resp = client.post(
+                    f"{self.base_url}/repos/{self.owner}/{self.repo}/pulls",
+                    headers=self._headers(),
+                    json={
+                        "title": pr_title,
+                        "body": pr_body,
+                        "head": branch,
+                        "base": base_branch,
+                    },
+                )
+                if pr_resp.status_code not in (200, 201):
+                    return {"ok": False, "error": self._handle_error(pr_resp)}
+
+                pr_data = pr_resp.json()
+                return {
+                    "ok": True,
+                    "pr_number": pr_data["number"],
+                    "pr_url": pr_data["html_url"],
+                    "branch": branch,
+                    "title": pr_data["title"],
+                }
+        except httpx.HTTPError as exc:
+            return {"ok": False, "error": f"Error creando Pull Request: {exc}"}
