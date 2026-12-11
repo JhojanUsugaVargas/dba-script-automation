@@ -1,0 +1,6 @@
+UPDATE [dbo].[CtaInversion]
+SET [Version] = CASE 
+                    WHEN [Estado] = 'VENCIDA' THEN 1
+                    WHEN [Estado] = 'VIGENTE' THEN 2
+                    ELSE 1
+                END;

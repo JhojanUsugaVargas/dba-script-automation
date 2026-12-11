@@ -1,0 +1,21 @@
+ticket_id: 5677 Pruebas
+ticket_title: Estado de pruebas
+account: Pruebas cliente
+ar_ticket: N/A
+requester_name: Pruebasas
+requester_email: Prubas@pruebas
+cc_emails:
+- pruebas pruebas
+modification_type: Actualización de información en una tabla
+database: DbFondos_Lab_PRD
+environments:
+- prd
+- uat
+script: 1.txt
+scripts:
+- 1.txt
+- 2.txt
+scheduled_time: null
+backup_dir: C:\SQL Server\Backup
+allow_risky_sql: true
+email_subject: pruebas pruebas
