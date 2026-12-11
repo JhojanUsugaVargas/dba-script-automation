@@ -776,13 +776,11 @@ def api_telegram_test() -> dict[str, Any]:
     notifier = TelegramNotifier()
     if not notifier.is_configured():
         return {"ok": False, "error": "Telegram no configurado en .env."}
-    resp = notifier.send_message(
-        "🔔 <b>DBA Control Center</b> — Conexión con Telegram verificada correctamente.\n"
-        "Envía /ayuda para ver los comandos disponibles."
-    )
+    telegram_service._project_root = PROJECT_ROOT
+    resp = telegram_service.send_panel_welcome()
     if not resp.get("ok"):
         return {"ok": False, "error": resp.get("description") or resp.get("error") or "Error enviando mensaje"}
-    return {"ok": True, "message": "Mensaje de prueba enviado a tu Telegram."}
+    return {"ok": True, "message": "Panel interactivo enviado a tu Telegram."}
 
 
 @app.post("/api/telegram/request-approval")

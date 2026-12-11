@@ -309,7 +309,11 @@ class LiveRunManager:
 
             self._set_step(job, "report", "done", f"Guardado en runs/{job.run_id}")
             self._append_log(job, f"Evidencias listas: {artifacts['report_html'].name} y {artifacts['reply_eml'].name}")
-            notifier.notify_run_finished(report, artifacts["report_html"])
+            notifier.notify_run_finished(
+                report,
+                artifacts["report_html"],
+                artifacts.get("reply_eml"),
+            )
             self._broadcast(job.job_id, "done", job.to_snapshot())
 
     def _run_env_with_steps(

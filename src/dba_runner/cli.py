@@ -405,7 +405,11 @@ def cmd_run(args: argparse.Namespace) -> int:
     logger.info("  - Borrador Correo (.eml): %s", artifacts["reply_eml"])
     logger.info("  - Auditoría JSON: %s", artifacts["audit_json"])
 
-    notifier.notify_run_finished(report, artifacts["report_html"])
+    notifier.notify_run_finished(
+        report,
+        artifacts["report_html"],
+        artifacts.get("reply_eml"),
+    )
     return 0 if overall_success else 1
 
 

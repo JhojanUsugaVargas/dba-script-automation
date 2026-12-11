@@ -333,7 +333,9 @@ def test_telegram_bot_security_and_endpoints(tmp_path: Path, monkeypatch) -> Non
     monkeypatch.setattr(
         TelegramNotifier,
         "edit_message_text",
-        lambda self, chat_id, msg_id, text, parse_mode="HTML": edited_messages.append(text),
+        lambda self, chat_id, msg_id, text, reply_markup=None, parse_mode="HTML": (
+            edited_messages.append(text) or {"ok": True}
+        ),
     )
 
     svc = TelegramBotService()
@@ -377,3 +379,53 @@ def test_telegram_bot_security_and_endpoints(tmp_path: Path, monkeypatch) -> Non
     t_resp = client.post("/api/telegram/test")
     assert t_resp.status_code == 200
     assert t_resp.json()["ok"] is True
+
+
+def test_telegram_interactive_panels_and_progress(tmp_path: Path, monkeypatch) -> None:
+    from dba_runner.telegram_bot import TelegramBotService, TelegramNotifier, progress_bar
+
+    assert progress_bar(60, 10) == "▓▓▓▓▓▓░░░░ 60%"
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "dummy:token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "999999")
+
+    sent: list[tuple[str, Any]] = []
+    edited: list[tuple[str, Any]] = []
+    monkeypatch.setattr(
+        TelegramNotifier,
+        "send_message",
+        lambda self, text, reply_markup=None, parse_mode="HTML", chat_id=None: (
+            sent.append((text, reply_markup)) or {"ok": True, "result": {"message_id": 100}}
+        ),
+    )
+    monkeypatch.setattr(
+        TelegramNotifier,
+        "edit_message_text",
+        lambda self, chat_id, msg_id, text, reply_markup=None, parse_mode="HTML": (
+            edited.append((text, reply_markup)) or {"ok": True}
+        ),
+    )
+    monkeypatch.setattr(TelegramNotifier, "answer_callback_query", lambda self, qid, text="": None)
+
+    svc = TelegramBotService()
+    svc._project_root = tmp_path
+    (tmp_path / "requests").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "runs").mkdir(parents=True, exist_ok=True)
+
+    # Tap persistent reply button "📊 Panel DBA"
+    svc.handle_update({"message": {"chat": {"id": 999999}, "text": "📊 Panel DBA"}})
+    assert len(sent) == 1
+    assert "DBA CONTROL CENTER" in sent[0][0]
+    assert sent[0][1]["inline_keyboard"][0][0]["callback_data"] == "nav:estado"
+
+    # Inline navigation to historial
+    svc.handle_update(
+        {
+            "callback_query": {
+                "id": "cb_nav",
+                "data": "nav:historial",
+                "message": {"chat": {"id": 999999}, "message_id": 100},
+            }
+        }
+    )
+    assert len(edited) == 1
+    assert "HISTORIAL Y EVIDENCIAS" in edited[0][0]
